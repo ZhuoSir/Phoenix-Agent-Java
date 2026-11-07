@@ -1,4 +1,4 @@
-> 版本: v1.0.0 | 状态: 已确认 | 更新: 2026-11-07 | 确认人: 陈卓 | 确认日期: 2026-11-07
+> 版本: v1.1.0 | 状态: 待重确认 | 更新: 2026-11-07 | 确认人: 陈卓（v1.0.0 已确认，本次为新增条款后的重确认） | 确认日期: 待定
 
 # 技术方案：分批内容全量参与 + 说法如实
 
@@ -108,6 +108,9 @@ docx/pdf/txt  →  文章通道（Tika 抽文本 → DocumentChunker → 分批�
 | 材料裁剪 | WARN | 新增（超 materialMaxChars） | `丢弃摘录段数, materialChars 前后值` |
 | 分批结束 | INFO | 同上 | **`coveredChunks/totalChunks/lightTierChunks/fallbackChunks/materialChars/sourceChars/coveragePct/degraded/totalMs`** |
 | 幂等命中 | INFO | `digestLongDoc` | `attachmentId, chunkChars, cachedChunks` |
+| **通道判定** | INFO | `ChatAttachmentAssembler.load`（每个附件一行） | `attachmentId, ext, mime, channel=table|article`（判定可回归，V-14 反例靠它） |
+| **表格解析** | INFO | 新增 `TableSheetParser`（每 sheet 一行） | `sheet, rows, cols, merged, formulaNoCache, warnings` |
+| **表格通道结束** | INFO | 表格通道汇总 | `sheets, rowsCovered/rowsTotal, materialChars, degraded` |
 | 安全上限截断 | WARN | 既有 | 不变 |
 
 ## 4. 被拒绝的替代方案
@@ -146,6 +149,10 @@ docx/pdf/txt  →  文章通道（Tika 抽文本 → DocumentChunker → 分批�
 | P1 | `attachment-merge-every-chunks` 默认值（两级 reduce 是否默认开启） | `5`＝每 5 块合并一次：材料更小更连贯，但**多调模型**（现场本地 ollama 会更慢）；`0`＝关闭合并：最快，材料更大，靠材料硬顶裁剪兜底 | **默认 5**，但把 `0` 写进文档供现场按机器性能关掉；合并调用已关思考 + 限 800 token |
 | P2 | 表格通道超体量护栏后（R-14），是否还对样本行做一次模型"要点抽取" | 抽取＝多一次模型调用但摘要更可读；不抽取＝纯画像 + 样本行（确定性、零等待） | **不抽取**（R-14 只保证"画像 + 首尾样本 + 总行数"进材料，模型直接读样例行），避免 Excel 再触发一轮慢调用 |
 | P3 | 表格画像长度上限 | 每表 ≤1500 字（列多时按"去重值最多的前 20 列"展示，其余列只给列名） | 按 1500 字/表；整体受材料硬顶 60000 约束 |
+
+> **v1.1.0 变更（本次重确认的原因）**：§3 关键日志点由 9 条 → **12 条**，补「通道判定 / 表格解析 / 表格通道结束」
+> —— 因为 Tasks 的表格通道任务（T-06/T-12/T-14/T-15）需要这些日志断言，而 v1.0.0 的清单里没有；
+> 按铁律 4（已确认文档改动 ⇒ 状态回退待重确认 + bump）处理，不改别处。
 
 > **确认②（2026-11-07，陈卓）定版结论**：**P1 = 5**（默认开两级合并，`0` 作为现场提速开关写进文档）；
 > **P2 = 不调模型**（表格超护栏只出画像 + 首尾样本 + 总行数）；**P3 = 每表画像 ≤1500 字**。
