@@ -9,7 +9,7 @@
 
 | spec 目录 | 内容 | 状态 | 备注 |
 |---|---|---|---|
-| `specs/20261031_batch-content-loss/` | 分批**全量遍历不丢块**（超阈值转轻量档）· 兜底**头/中/尾采样** · 两级 reduce + 材料硬顶 · 表格类**表头随行** · 缓存与问题解耦 · `question` 参数贯穿 · 文案与日志如实到覆盖率 · 5 个配置项落 `application.yml` | **立项中：三文档 v0.1.0 草稿，待确认①②③** | 11 个任务全部未开工 |
+| `specs/20261031_batch-content-loss/` | 分批**全量遍历不丢块**（超阈值转轻量档）· 兜底**头/中/尾采样** · 两级 reduce + 材料硬顶 · **表格结构化通道**（POI 直读：表头随行 + 行边界切 + 结构画像 + 非规整表 warnings + 体量护栏降级）· 缓存与问题解耦 · `question` 参数贯穿 · 文案与日志如实到覆盖率 · 9 个配置项落 `application.yml` | **立项中：三文档 v0.2.0 草稿，待确认①②③** | 15 个任务（T-01~T-09、T-12~T-17）全部未开工 |
 
 ## 二、纳入缺陷
 
@@ -37,8 +37,9 @@
 
 ## 四、升级件
 
-**无 SQL**。新增配置（全部有默认值，缺配置=现行为）：`phoenix.agent.chat.attachment-batch-budget-chars`、
-`-material-max-chars`、`-fallback-segments`、`-fallback-segment-chars`、`-merge-every-chunks`（T-01 落地后补细节）。
+**无 SQL**。新增配置（全部有默认值，缺配置=现行为）：
+分批侧 `attachment-batch-budget-chars`、`-material-max-chars`、`-fallback-segments`、`-fallback-segment-chars`、`-merge-every-chunks`；
+表格侧 `attachment-table-max-rows`、`-max-cols`、`-max-sheets`、`-sample-rows`（T-01/T-15 落地后补细节与默认值）。
 
 ## 五、冻结前置（本版待办）
 
@@ -51,5 +52,5 @@
 ## 六、关联
 
 - 上版遗留：`T-16`（真实 amd64 机端到端复验）已由用户 2026-10-31 口令作废，不再挂本版
-- 转待办：`BL-78` 超长文档 RAG 化（本期被拒方案）
+- 转待办：`BL-78` 超长文档 RAG 化（本期被拒方案）；`BL-79` 统一附件解析 SPI（三套读法收敛，另立 spec）
 - 相关坑：L-113（配置化）、L-114（随包交付）、L-115（验收打在可见结果上）、L-106（取证不截断）、L-06（三条调用链）
