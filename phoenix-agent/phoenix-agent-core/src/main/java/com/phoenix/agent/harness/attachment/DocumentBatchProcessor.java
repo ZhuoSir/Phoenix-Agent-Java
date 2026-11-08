@@ -45,16 +45,20 @@ public final class DocumentBatchProcessor {
 	 * @param fallbackSegmentChars 每段字符数（默认 400）
 	 */
 	public record Options(int chunkSize, int overlap, int maxChunks, int budgetChars, int fallbackSegments,
-			int fallbackSegmentChars, int retry) {
+			int fallbackSegmentChars, int mergeEveryChunks, int retry) {
 
 		public static Options defaults() {
-			return new Options(6000, 300, 20, 20000, DEFAULT_FALLBACK_SEGMENTS, DEFAULT_FALLBACK_SEGMENT_CHARS, 1);
+			return new Options(6000, 300, 20, 20000, DEFAULT_FALLBACK_SEGMENTS, DEFAULT_FALLBACK_SEGMENT_CHARS,
+					DEFAULT_MERGE_EVERY_CHUNKS, 1);
 		}
 
 	}
 
 	private DocumentBatchProcessor() {
 	}
+
+	/** 两级 reduce 默认间隔（T-04；运行期以配置为准：`attachment-merge-every-chunks`，0 = 关闭） */
+	public static final int DEFAULT_MERGE_EVERY_CHUNKS = 5;
 
 	/** 兜底采样默认值（T-03；运行期以配置为准：`attachment-fallback-segments/-segment-chars`） */
 	public static final int DEFAULT_FALLBACK_SEGMENTS = 3;
@@ -66,7 +70,7 @@ public final class DocumentBatchProcessor {
 			int retry, ChatFn chat, BiConsumer<Integer, Integer> progress) {
 		return process(fullText,
 				new Options(chunkSize, overlap, maxChunks, budgetChars, DEFAULT_FALLBACK_SEGMENTS,
-						DEFAULT_FALLBACK_SEGMENT_CHARS, retry),
+						DEFAULT_FALLBACK_SEGMENT_CHARS, DEFAULT_MERGE_EVERY_CHUNKS, retry),
 				chat, progress);
 	}
 
@@ -77,6 +81,7 @@ public final class DocumentBatchProcessor {
 		int maxChunks = opt.maxChunks();
 		int budgetChars = opt.budgetChars();
 		int retry = opt.retry();
+		int mergeEvery = opt.mergeEveryChunks();
 		int fallbackSegments = Math.max(1, opt.fallbackSegments());
 		int fallbackSegmentChars = Math.max(50, opt.fallbackSegmentChars());
 		long t0 = System.currentTimeMillis();
@@ -122,7 +127,9 @@ public final class DocumentBatchProcessor {
 			log.debug("[doc-batch] 单批完成 index={}, outChars={}", c.index(), part.length());
 		}
 
-		String digest = String.join("\n\n", parts);
+		// T-04 / R-03：两级 reduce —— 每 mergeEvery 块合并为一段（0 = 关闭）；合并失败则原样拼接，绝不丢内容
+		List<String> finalParts = mergeGroups(parts, mergeEvery, total, chat, progress);
+		String digest = String.join("\n\n", finalParts);
 		int materialChars = digest.length();
 		int coveragePct = pct(processed, total);
 		boolean degraded = lightTier > 0 || !failed.isEmpty();
@@ -243,6 +250,58 @@ public final class DocumentBatchProcessor {
 		fallback[0]++;
 		log.warn("[doc-batch] 块{}/{} 模型输出不可用，改用确定性兜底（原文摘录+规则扫描）", c.index() + 1, total);
 		return deterministicExtract(c, fallbackSegments, fallbackSegmentChars);
+	}
+
+	/**
+	 * 两级 reduce（T-04 / R-03）：把相邻 {@code mergeEvery} 个块合并成一段，压缩材料规模、让上下文更连贯。
+	 *
+	 * <p>纪律：合并是**尽力而为**——任何异常/空输出都退回「原样拼接」并记 INFO，绝不因为合并失败少一块内容。
+	 * 单段只有 1 块时不合并（合并它纯亏一次模型调用）。
+	 */
+	private static List<String> mergeGroups(List<String> parts, int mergeEvery, int total, ChatFn chat,
+			BiConsumer<Integer, Integer> progress) {
+		if (mergeEvery <= 0 || parts.size() <= mergeEvery) {
+			return parts;
+		}
+		List<String> out = new ArrayList<>();
+		for (int i = 0; i < parts.size(); i += mergeEvery) {
+			int end = Math.min(parts.size(), i + mergeEvery);
+			List<String> window = parts.subList(i, end);
+			if (window.size() < 2) {
+				out.addAll(window);
+				continue;
+			}
+			String in = String.join("\n", window);
+			String merged = null;
+			try {
+				merged = chat.call(buildMergePrompt(in, i + 1, end, total));
+			}
+			catch (Exception e) {
+				log.info("[doc-batch] 段级合并失败，原样拼接 blocks={}-{} err={}", i + 1, end, e.toString());
+			}
+			if (merged == null || merged.isBlank()) {
+				log.info("[doc-batch] 段级合并无输出，原样拼接 blocks={}-{}", i + 1, end);
+				out.addAll(window);
+				continue;
+			}
+			String body = merged.trim();
+			log.info("[doc-batch] 段级合并 blocks={}-{} in={} out={}", i + 1, end, in.length(), body.length());
+			out.add("### 第 " + (i + 1) + "-" + end + "/" + total + " 块（已合并）\n" + body);
+		}
+		return out;
+	}
+
+	/** 合并提示词：只做去重归并，标识原样保留（T-04） */
+	static String buildMergePrompt(String blocks, int from, int to, int total) {
+		return """
+				【合并任务】把下面同一文档相邻片段的抽取结果合并成一段，只做去重与归并，不做评价与建议。
+				【要求】① 把各片段【标识】/【标识·规则扫描】里的编号/代码/日期/时限**原样保留并去重**，合到一行；
+				② 要点合并同类项，不超过 200 字；③ 每个片段至少保留 1 条原文摘录，总摘录不超过 10 条；
+				④ 只输出【要点】【标识】【摘录】三行，不要输出其他任何文字。
+				--- 片段 %d~%d / 共 %d 块 开始 ---
+				%s
+				--- 片段结束 ---
+				""".formatted(from, to, total, blocks);
 	}
 
 	/**
