@@ -233,7 +233,8 @@ public class ChatAttachmentAssembler {
 			};
 			DocumentBatchProcessor.BatchResult r = DocumentBatchProcessor.process(l.docText(),
 					documentExtractor.getChunkSize(), documentExtractor.getChunkOverlap(),
-					documentExtractor.getMaxChunks(), 20000, 1, chatFn, (i, n) -> {
+					// T-01：预算原为硬编码 20000（L-113），改为配置驱动的软预算
+					documentExtractor.getMaxChunks(), documentExtractor.getBatchBudgetChars(), 1, chatFn, (i, n) -> {
 						if (progress != null) {
 							progress.accept("正在处理第 " + i + "/" + n + " 批…");
 						}

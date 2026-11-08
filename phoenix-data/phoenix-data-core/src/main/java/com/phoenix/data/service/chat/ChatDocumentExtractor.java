@@ -64,10 +64,53 @@ public class ChatDocumentExtractor {
 	@org.springframework.beans.factory.annotation.Value("${phoenix.agent.chat.attachment-chunk-timeout-seconds:60}")
 	private int chunkTimeoutSeconds = 60;
 
+	// ===== batch-content-loss T-01：原硬编码字面量提为配置（L-113；语义见 plan §1）=====
+
+	/** 累计摘要输出的软预算：达到后剩余块转轻量档继续覆盖，不再丢弃 */
+	@org.springframework.beans.factory.annotation.Value("${phoenix.agent.chat.attachment-batch-budget-chars:20000}")
+	private int batchBudgetChars = 20000;
+
+	/** 进入最终材料的硬顶（超顶丢【摘录】保【要点】【标识】） */
+	@org.springframework.beans.factory.annotation.Value("${phoenix.agent.chat.attachment-batch-material-max-chars:60000}")
+	private int materialMaxChars = 60000;
+
+	/** 兜底/轻量档的块内均匀采样段数（头/中/尾） */
+	@org.springframework.beans.factory.annotation.Value("${phoenix.agent.chat.attachment-fallback-segments:3}")
+	private int fallbackSegments = 3;
+
+	/** 每段字符数 */
+	@org.springframework.beans.factory.annotation.Value("${phoenix.agent.chat.attachment-fallback-segment-chars:400}")
+	private int fallbackSegmentChars = 400;
+
+	/** 两级 reduce：每 N 块合并一次（0 = 关闭） */
+	@org.springframework.beans.factory.annotation.Value("${phoenix.agent.chat.attachment-merge-every-chunks:5}")
+	private int mergeEveryChunks = 5;
+
+	/** 单表行数护栏（超限转画像+首尾样本） */
+	@org.springframework.beans.factory.annotation.Value("${phoenix.agent.chat.attachment-table-max-rows:5000}")
+	private int tableMaxRows = 5000;
+
+	/** 单表列数护栏 */
+	@org.springframework.beans.factory.annotation.Value("${phoenix.agent.chat.attachment-table-max-cols:200}")
+	private int tableMaxCols = 200;
+
+	/** 单附件工作表数护栏 */
+	@org.springframework.beans.factory.annotation.Value("${phoenix.agent.chat.attachment-table-max-sheets:20}")
+	private int tableMaxSheets = 20;
+
+	/** 超体量时保留的首/尾样本行数（各 N 行） */
+	@org.springframework.beans.factory.annotation.Value("${phoenix.agent.chat.attachment-table-sample-rows:30}")
+	private int tableSampleRows = 30;
+
 	@jakarta.annotation.PostConstruct
 	void logEffectiveConfig() {
 		log.info("[attachment-batch] 生效配置: maxExtractChars={}, safeMaxChars={}, chunkSize={}, chunkOverlap={}, maxChunks={}, chunkTimeoutSeconds={}",
 				maxExtractChars, safeMaxChars, chunkSize, chunkOverlap, maxChunks, chunkTimeoutSeconds);
+		// T-01：分批输出/采样与表格通道的生效值（现场核对用；缺配置时即下面默认值）
+		log.info(
+				"[attachment-config] 分批与表格生效配置: budgetChars={}, materialMaxChars={}, fallbackSegments={}, fallbackSegmentChars={}, mergeEveryChunks={}, tableMaxRows={}, tableMaxCols={}, tableMaxSheets={}, tableSampleRows={}",
+				batchBudgetChars, materialMaxChars, fallbackSegments, fallbackSegmentChars, mergeEveryChunks, tableMaxRows,
+				tableMaxCols, tableMaxSheets, tableSampleRows);
 	}
 
 	public int getMaxExtractChars() {
@@ -92,6 +135,51 @@ public class ChatDocumentExtractor {
 
 	public int getChunkTimeoutSeconds() {
 		return chunkTimeoutSeconds;
+	}
+
+	/** 累计摘要输出的软预算（T-01）：达到后剩余块转轻量档，不再丢块。 */
+	public int getBatchBudgetChars() {
+		return batchBudgetChars;
+	}
+
+	/** 进入最终材料的硬顶（T-01/T-05）：超顶只丢逐字摘录。 */
+	public int getMaterialMaxChars() {
+		return materialMaxChars;
+	}
+
+	/** 兜底/轻量档的块内采样段数（T-01/T-03）。 */
+	public int getFallbackSegments() {
+		return fallbackSegments;
+	}
+
+	/** 每段采样字符数（T-01/T-03）。 */
+	public int getFallbackSegmentChars() {
+		return fallbackSegmentChars;
+	}
+
+	/** 两级 reduce 的合并间隔块数（T-01/T-04；0 = 关闭）。 */
+	public int getMergeEveryChunks() {
+		return mergeEveryChunks;
+	}
+
+	/** 单表行数护栏（T-01/T-15）。 */
+	public int getTableMaxRows() {
+		return tableMaxRows;
+	}
+
+	/** 单表列数护栏（T-01/T-15）。 */
+	public int getTableMaxCols() {
+		return tableMaxCols;
+	}
+
+	/** 单附件工作表数护栏（T-01/T-15）。 */
+	public int getTableMaxSheets() {
+		return tableMaxSheets;
+	}
+
+	/** 超体量时保留的首/尾样本行数（T-01/T-15）。 */
+	public int getTableSampleRows() {
+		return tableSampleRows;
 	}
 
 	private final Parser parser = new AutoDetectParser();

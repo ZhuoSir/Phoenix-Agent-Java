@@ -7,7 +7,7 @@
 
 ## 组 1 · 配置与护栏语义（先做，后面都依赖）
 
-- [ ] T-01 把分批相关字面量提为 `application.yml` 配置：`attachment-batch-budget-chars`（默认 20000，语义改为**软预算**）、`attachment-batch-material-max-chars`（默认 60000）、`attachment-fallback-segments`（默认 3）、`attachment-fallback-segment-chars`（默认 400）、`attachment-merge-every-chunks`（默认 5）；`ChatDocumentExtractor` 加 getter，启动日志打印生效值
+- [x] T-01 把分批相关字面量提为 `application.yml` 配置：`attachment-batch-budget-chars`（默认 20000，语义改为**软预算**）、`attachment-batch-material-max-chars`（默认 60000）、`attachment-fallback-segments`（默认 3）、`attachment-fallback-segment-chars`（默认 400）、`attachment-merge-every-chunks`（默认 5）；`ChatDocumentExtractor` 加 getter，启动日志打印生效值
   关联: R-08 　依赖: 无
   验证方式: ① 启动日志出现 5 项生效值；② 改 `attachment-batch-material-max-chars=20000` 重启后日志值变化；③ `grep -rn "20000\|400" 分批相关文件` 确认无业务字面量残留
   日志断言: 启动日志出现 9 项生效值 `[doc-batch] 生效配置: budget=… materialMax=… fallbackSeg=… tableMaxRows=… tableMaxCols=… tableMaxSheets=…`（改 env/yml 后重启可复验 V-7）
