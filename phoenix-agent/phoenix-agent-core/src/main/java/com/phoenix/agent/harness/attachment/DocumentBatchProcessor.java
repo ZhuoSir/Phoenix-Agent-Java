@@ -26,9 +26,16 @@ public final class DocumentBatchProcessor {
 		String call(String prompt) throws Exception;
 	}
 
-	/** 处理结果 */
+	/**
+	 * 处理结果。
+	 *
+	 * <p>T-02（R-01）：新增覆盖度字段——{@code coveredChunks} = 真正产出材料的块数（正常应等于 {@code totalChunks}）；
+	 * {@code lightTierChunks} = 超软预算/超批数后转「轻量档」（不调模型，只做确定性抽取）的块数；
+	 * {@code fallbackChunks} = 模型输出不可用而走兜底的块数；{@code materialChars}/{@code coveragePct} 供文案与日志如实标注。
+	 */
 	public record BatchResult(int totalChunks, int processedChunks, boolean degraded, String digest,
-			String coverageNote, long elapsedMs) {
+			String coverageNote, long elapsedMs, int coveredChunks, int lightTierChunks, int fallbackChunks,
+			int materialChars, int coveragePct) {
 	}
 
 	private DocumentBatchProcessor() {
@@ -39,35 +46,37 @@ public final class DocumentBatchProcessor {
 		long t0 = System.currentTimeMillis();
 		List<Chunk> chunks = DocumentChunker.chunk(fullText, chunkSize, overlap);
 		int total = chunks.size();
-		log.info("[doc-batch] 开始 chars={}, chunkCount={}, chunkSize={}, maxChunks={}", fullText == null ? 0 : fullText.length(),
-				total, chunkSize, maxChunks);
+		log.info("[doc-batch] 开始 chars={}, chunkCount={}, chunkSize={}, maxChunks={}, budgetChars={}",
+				fullText == null ? 0 : fullText.length(), total, chunkSize, maxChunks, budgetChars);
 
 		List<String> parts = new ArrayList<>();
 		int processed = 0;
 		int outChars = 0;
-		boolean degraded = false;
+		int modelUsed = 0;
+		int lightTier = 0;
 		List<Integer> failed = new ArrayList<>();
 		int[] fallback = { 0 };
 
 		for (Chunk c : chunks) {
-			// 护栏①：批数超上限
-			if (processed >= maxChunks) {
-				degraded = true;
-				log.warn("[doc-batch] 降级: 达到最大批数 maxChunks={}, processed={}/{}", maxChunks, processed, total);
-				break;
-			}
-			// 护栏②：累计输出超预算
-			if (outChars >= budgetChars) {
-				degraded = true;
-				log.warn("[doc-batch] 降级: 累计输出超预算 budgetChars={}, outChars={}, processed={}/{}", budgetChars, outChars,
-						processed, total);
-				break;
-			}
+			// T-02 / R-01：超软预算或超批数 ⇒ 该块转「轻量档」继续覆盖，**不再 break 丢块**
+			boolean overMaxChunks = modelUsed >= maxChunks;
+			boolean overBudget = outChars >= budgetChars;
 			if (progress != null) {
 				progress.accept(c.index() + 1, total);
 			}
-			String part = mapWithRetry(c, total, retry, chat, failed, fallback);
-			if (part == null) {
+			String part;
+			if (overMaxChunks || overBudget) {
+				lightTier++;
+				part = deterministicExtract(c);
+				log.info("[doc-batch] 块{}/{} 转轻量档(原因={}) 采样字符={}", c.index() + 1, total,
+						overMaxChunks ? "超最大批数 maxChunks=" + maxChunks : "超软预算 budgetChars=" + budgetChars,
+						part.length());
+			}
+			else {
+				modelUsed++;
+				part = mapWithRetry(c, total, retry, chat, failed, fallback);
+			}
+			if (part == null || part.isBlank()) {
 				continue;
 			}
 			processed++;
@@ -77,22 +86,28 @@ public final class DocumentBatchProcessor {
 		}
 
 		String digest = String.join("\n\n", parts);
-		// 文案必须"不撒谎"：有失败块时不能说"已全部处理"（T-04 断言 ⑤ 曾暴露此矛盾）
+		int materialChars = digest.length();
+		int coveragePct = pct(processed, total);
+		boolean degraded = lightTier > 0 || !failed.isEmpty();
+		// 文案必须"不撒谎"：有失败块时不能说"已全部处理"；有轻量档时必须说明（T-02 先保证不说谎，T-09 再统一措辞）
 		String coverage;
 		if (!failed.isEmpty()) {
 			coverage = "共 " + total + " 块，成功 " + processed + " 块；第 " + failed + " 块处理失败";
 		}
-		else if (degraded) {
-			coverage = "已按摘要方式处理：" + processed + "/" + total + " 块（约 " + pct(processed, total) + "% 内容）";
+		else if (lightTier > 0) {
+			coverage = "共 " + total + " 块，覆盖 " + processed + " 块（其中 " + lightTier + " 块轻量档：超预算后只做原文采样+规则扫描）";
 		}
 		else {
 			coverage = "共 " + total + " 块，已全部处理"
 					+ (fallback[0] > 0 ? "（其中 " + fallback[0] + " 块模型输出不合格式，已用原文摘录+规则扫描兜底）" : "");
 		}
 		long ms = System.currentTimeMillis() - t0;
-		log.info("[doc-batch] 结束 chunkCount={}, processed={}, degraded={}, failed={}, outChars={}, totalMs={}", total,
-				processed, degraded, failed, outChars, ms);
-		return new BatchResult(total, processed, degraded, digest, coverage, ms);
+		log.info(
+				"[doc-batch] 结束 chunkCount={}, processed={}, coveredChunks={}, lightTierChunks={}, fallbackChunks={}, degraded={}, failed={}, materialChars={}, sourceChars={}, coveragePct={}, totalMs={}",
+				total, processed, processed, lightTier, fallback[0], degraded, failed, materialChars,
+				fullText == null ? 0 : fullText.length(), coveragePct, ms);
+		return new BatchResult(total, processed, degraded, digest, coverage, ms, processed, lightTier, fallback[0],
+				materialChars, coveragePct);
 	}
 
 	/** 规则扫描关键标识（不依赖模型）：编号/代码、日期、时限、条款号 */
@@ -186,9 +201,20 @@ public final class DocumentBatchProcessor {
 				log.warn("[doc-batch] 单批失败 index={}, attempt={}/{}, error={}", c.index(), i, attempts, e.toString());
 			}
 		}
-		// 模型不守格式/失败 ⇒ **确定性兜底**（不判失败、不丢内容）：原文前 400 字 + 规则扫描标识
+		// 模型不守格式/失败 ⇒ **确定性兜底**（不判失败、不丢内容）
 		fallback[0]++;
 		log.warn("[doc-batch] 块{}/{} 模型输出不可用，改用确定性兜底（原文摘录+规则扫描）", c.index() + 1, total);
+		return deterministicExtract(c);
+	}
+
+	/**
+	 * 确定性抽取（T-02 提取为独立方法，供「兜底」与「轻量档」共用）：
+	 * 原文摘录 + 规则扫描标识，不依赖模型。
+	 *
+	 * <p>注：T-03 会把这里的"块首 400 字"升级为"头/中/尾均匀采样"；本任务只做护栏语义改造，
+	 * 采样质量保持原样以免一个任务里混两件事。
+	 */
+	static String deterministicExtract(Chunk c) {
 		String head = c.text().replace("\n", " ").trim();
 		if (head.length() > 400) {
 			head = head.substring(0, 400) + "…";

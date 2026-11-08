@@ -13,7 +13,7 @@
   日志断言: 启动日志出现 9 项生效值 `[doc-batch] 生效配置: budget=… materialMax=… fallbackSeg=… tableMaxRows=… tableMaxCols=… tableMaxSheets=…`（改 env/yml 后重启可复验 V-7）
   验收标准: 三条全中；未配置时默认值与本版行为等价
 
-- [ ] T-02 `DocumentBatchProcessor` 护栏改造：删除「`outChars>=budget` ⇒ break 丢块」与「`processed>=maxChunks` ⇒ break」，改为**全量遍历** + 超阈值块转**轻量档**（不调模型）；`BatchResult` 增 `coveredChunks/lightTierChunks/fallbackChunks/materialChars/coveragePct`
+- [x] T-02 `DocumentBatchProcessor` 护栏改造：删除「`outChars>=budget` ⇒ break 丢块」与「`processed>=maxChunks` ⇒ break」，改为**全量遍历** + 超阈值块转**轻量档**（不调模型）；`BatchResult` 增 `coveredChunks/lightTierChunks/fallbackChunks/materialChars/coveragePct`
   关联: R-01 　依赖: T-01
   验证方式: 真码复算（生产同款参数）：196,527 字/33 块 ⇒ `coveredChunks==33`、`lightTierChunks==13`、`degraded` 仅在真降级时为真；97,359 字/17 块 ⇒ `coveredChunks==17`
   日志断言: 33 块样本结束行含 `coveredChunks=33 chunkCount=33 lightTierChunks=13`，且**不出现**「降级: 达到最大批数」（原 break 文案）
