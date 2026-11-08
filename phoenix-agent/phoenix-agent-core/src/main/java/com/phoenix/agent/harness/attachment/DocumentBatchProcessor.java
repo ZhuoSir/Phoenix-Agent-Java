@@ -38,16 +38,53 @@ public final class DocumentBatchProcessor {
 			int materialChars, int coveragePct) {
 	}
 
+	/**
+	 * 分批参数（T-03：把参数收敛成一个值对象，避免 8~10 个位置参数——code-style 方法参数 ≤4）。
+	 *
+	 * @param fallbackSegments 兜底/轻量档的块内均匀采样段数（头/中/尾，默认 3）
+	 * @param fallbackSegmentChars 每段字符数（默认 400）
+	 */
+	public record Options(int chunkSize, int overlap, int maxChunks, int budgetChars, int fallbackSegments,
+			int fallbackSegmentChars, int retry) {
+
+		public static Options defaults() {
+			return new Options(6000, 300, 20, 20000, DEFAULT_FALLBACK_SEGMENTS, DEFAULT_FALLBACK_SEGMENT_CHARS, 1);
+		}
+
+	}
+
 	private DocumentBatchProcessor() {
 	}
 
+	/** 兜底采样默认值（T-03；运行期以配置为准：`attachment-fallback-segments/-segment-chars`） */
+	public static final int DEFAULT_FALLBACK_SEGMENTS = 3;
+
+	public static final int DEFAULT_FALLBACK_SEGMENT_CHARS = 400;
+
+	/** 兼容入口（旧签名）：采样粒度取默认 3 段 × 400 字。 */
 	public static BatchResult process(String fullText, int chunkSize, int overlap, int maxChunks, int budgetChars,
 			int retry, ChatFn chat, BiConsumer<Integer, Integer> progress) {
+		return process(fullText,
+				new Options(chunkSize, overlap, maxChunks, budgetChars, DEFAULT_FALLBACK_SEGMENTS,
+						DEFAULT_FALLBACK_SEGMENT_CHARS, retry),
+				chat, progress);
+	}
+
+	public static BatchResult process(String fullText, Options opt, ChatFn chat,
+			BiConsumer<Integer, Integer> progress) {
+		int chunkSize = opt.chunkSize();
+		int overlap = opt.overlap();
+		int maxChunks = opt.maxChunks();
+		int budgetChars = opt.budgetChars();
+		int retry = opt.retry();
+		int fallbackSegments = Math.max(1, opt.fallbackSegments());
+		int fallbackSegmentChars = Math.max(50, opt.fallbackSegmentChars());
 		long t0 = System.currentTimeMillis();
 		List<Chunk> chunks = DocumentChunker.chunk(fullText, chunkSize, overlap);
 		int total = chunks.size();
-		log.info("[doc-batch] 开始 chars={}, chunkCount={}, chunkSize={}, maxChunks={}, budgetChars={}",
-				fullText == null ? 0 : fullText.length(), total, chunkSize, maxChunks, budgetChars);
+		log.info("[doc-batch] 开始 chars={}, chunkCount={}, chunkSize={}, maxChunks={}, budgetChars={}, fallbackSegments={}, fallbackSegmentChars={}",
+				fullText == null ? 0 : fullText.length(), total, chunkSize, maxChunks, budgetChars, fallbackSegments,
+				fallbackSegmentChars);
 
 		List<String> parts = new ArrayList<>();
 		int processed = 0;
@@ -67,14 +104,14 @@ public final class DocumentBatchProcessor {
 			String part;
 			if (overMaxChunks || overBudget) {
 				lightTier++;
-				part = deterministicExtract(c);
+				part = deterministicExtract(c, fallbackSegments, fallbackSegmentChars);
 				log.info("[doc-batch] 块{}/{} 转轻量档(原因={}) 采样字符={}", c.index() + 1, total,
 						overMaxChunks ? "超最大批数 maxChunks=" + maxChunks : "超软预算 budgetChars=" + budgetChars,
 						part.length());
 			}
 			else {
 				modelUsed++;
-				part = mapWithRetry(c, total, retry, chat, failed, fallback);
+				part = mapWithRetry(c, total, retry, chat, failed, fallback, fallbackSegments, fallbackSegmentChars);
 			}
 			if (part == null || part.isBlank()) {
 				continue;
@@ -178,7 +215,8 @@ public final class DocumentBatchProcessor {
 		return t.contains("【要点】…") || t.contains("【要点】...") || out.contains("… / 【标识】") || out.length() < 12;
 	}
 
-	private static String mapWithRetry(Chunk c, int total, int retry, ChatFn chat, List<Integer> failed, int[] fallback) {
+	private static String mapWithRetry(Chunk c, int total, int retry, ChatFn chat, List<Integer> failed, int[] fallback,
+			int fallbackSegments, int fallbackSegmentChars) {
 		int attempts = Math.max(0, retry) + 1;
 		for (int i = 1; i <= attempts; i++) {
 			try {
@@ -204,7 +242,7 @@ public final class DocumentBatchProcessor {
 		// 模型不守格式/失败 ⇒ **确定性兜底**（不判失败、不丢内容）
 		fallback[0]++;
 		log.warn("[doc-batch] 块{}/{} 模型输出不可用，改用确定性兜底（原文摘录+规则扫描）", c.index() + 1, total);
-		return deterministicExtract(c);
+		return deterministicExtract(c, fallbackSegments, fallbackSegmentChars);
 	}
 
 	/**
@@ -214,14 +252,38 @@ public final class DocumentBatchProcessor {
 	 * <p>注：T-03 会把这里的"块首 400 字"升级为"头/中/尾均匀采样"；本任务只做护栏语义改造，
 	 * 采样质量保持原样以免一个任务里混两件事。
 	 */
-	static String deterministicExtract(Chunk c) {
-		String head = c.text().replace("\n", " ").trim();
-		if (head.length() > 400) {
-			head = head.substring(0, 400) + "…";
-		}
+	static String deterministicExtract(Chunk c, int segments, int segmentChars) {
+		String sampled = sampleSegments(c.text(), segments, segmentChars);
 		List<String> ids = scanIdentifiers(c.text());
-		return "【要点】原文摘录：" + head + "\n【标识】" + (ids.isEmpty() ? "无" : String.join("；", ids))
-				+ "\n【摘录】" + head;
+		// 采样文本只放一次（原实现【要点】与【摘录】各放一份，白占一倍材料预算）
+		return "【要点】原文采样（" + segments + " 段 × " + segmentChars + " 字，约 " + sampled.length() + " 字）\n【标识】"
+				+ (ids.isEmpty() ? "无" : String.join("；", ids)) + "\n【摘录】" + sampled;
+	}
+
+	/**
+	 * 块内**均匀采样**（T-03 / R-02）：取头、中、尾各 {@code segmentChars} 字，段间用「 … 」标记省略。
+	 *
+	 * <p>为什么：旧实现只取块首 400 字（块内覆盖约 7%，且 Excel 场景块首几乎全是表头），
+	 * 模型据此作答会漏掉块的中后段。均匀采样把单块覆盖提到约 20%，且尾部内容不再必然丢失。
+	 * <p>短块（长度 ≤ 段数×每段字数）直接返回全文，不做重复拼接（避免"同一句话出现三次"的噪声）。
+	 */
+	static String sampleSegments(String text, int segments, int segmentChars) {
+		String flat = text == null ? "" : text.replace("\r", " ").replace("\n", " ").replaceAll("\\s+", " ").trim();
+		int segs = Math.max(1, segments);
+		int chars = Math.max(1, segmentChars);
+		if (flat.isEmpty() || flat.length() <= segs * chars) {
+			return flat;
+		}
+		StringBuilder sb = new StringBuilder();
+		for (int i = 0; i < segs; i++) {
+			int start = (int) Math.round((double) i * (flat.length() - chars) / Math.max(1, segs - 1));
+			start = Math.max(0, Math.min(start, flat.length() - chars));
+			if (i > 0) {
+				sb.append(" … ");
+			}
+			sb.append(flat, start, start + chars);
+		}
+		return sb.toString();
 	}
 
 	static String buildMapPrompt(Chunk c, int total) {

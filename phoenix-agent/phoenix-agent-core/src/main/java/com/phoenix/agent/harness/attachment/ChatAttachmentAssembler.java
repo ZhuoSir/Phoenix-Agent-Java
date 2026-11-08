@@ -231,14 +231,16 @@ public class ChatAttachmentAssembler {
 					.block(java.time.Duration.ofSeconds(documentExtractor.getChunkTimeoutSeconds()));
 				return sb == null ? null : sb.toString();
 			};
-			DocumentBatchProcessor.BatchResult r = DocumentBatchProcessor.process(l.docText(),
-					documentExtractor.getChunkSize(), documentExtractor.getChunkOverlap(),
-					// T-01：预算原为硬编码 20000（L-113），改为配置驱动的软预算
-					documentExtractor.getMaxChunks(), documentExtractor.getBatchBudgetChars(), 1, chatFn, (i, n) -> {
-						if (progress != null) {
-							progress.accept("正在处理第 " + i + "/" + n + " 批…");
-						}
-					});
+			// T-01/T-03：分批参数（预算、兜底采样粒度）全部来自配置，不再用字面量
+			DocumentBatchProcessor.Options opt = new DocumentBatchProcessor.Options(documentExtractor.getChunkSize(),
+					documentExtractor.getChunkOverlap(), documentExtractor.getMaxChunks(),
+					documentExtractor.getBatchBudgetChars(), documentExtractor.getFallbackSegments(),
+					documentExtractor.getFallbackSegmentChars(), 1);
+			DocumentBatchProcessor.BatchResult r = DocumentBatchProcessor.process(l.docText(), opt, chatFn, (i, n) -> {
+				if (progress != null) {
+					progress.accept("正在处理第 " + i + "/" + n + " 批…");
+				}
+			});
 			if (progress != null) {
 				progress.accept(r.coverageNote());
 			}
