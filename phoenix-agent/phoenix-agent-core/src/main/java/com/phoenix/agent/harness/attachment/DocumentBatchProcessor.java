@@ -35,7 +35,7 @@ public final class DocumentBatchProcessor {
 	 */
 	public record BatchResult(int totalChunks, int processedChunks, boolean degraded, String digest,
 			String coverageNote, long elapsedMs, int coveredChunks, int lightTierChunks, int fallbackChunks,
-			int materialChars, int coveragePct) {
+			int materialChars, int coveragePct, List<String> segments) {
 	}
 
 	/**
@@ -86,8 +86,18 @@ public final class DocumentBatchProcessor {
 
 	public static BatchResult process(String fullText, Options opt, ChatFn chat,
 			BiConsumer<Integer, Integer> progress) {
+		return processChunks(DocumentChunker.chunk(fullText, opt.chunkSize(), opt.overlap()),
+				fullText == null ? 0 : fullText.length(), opt, chat, progress);
+	}
+
+	/**
+	 * 以**预先切好的块**跑分批（T-06）：行式文本（csv/tsv）与表格通道（T-14）自己控制切分
+	 * （行边界 + 表头随行），文章通道仍走 {@link #process} 的语义切分。统计口径与护栏完全共用。
+	 * @param sourceChars 原文字符数（覆盖率分母；行式通道传全文长度）
+	 */
+	public static BatchResult processChunks(List<Chunk> chunks, int sourceChars, Options opt, ChatFn chat,
+			BiConsumer<Integer, Integer> progress) {
 		int chunkSize = opt.chunkSize();
-		int overlap = opt.overlap();
 		int maxChunks = opt.maxChunks();
 		int budgetChars = opt.budgetChars();
 		int retry = opt.retry();
@@ -96,11 +106,9 @@ public final class DocumentBatchProcessor {
 		int fallbackSegments = Math.max(1, opt.fallbackSegments());
 		int fallbackSegmentChars = Math.max(50, opt.fallbackSegmentChars());
 		long t0 = System.currentTimeMillis();
-		List<Chunk> chunks = DocumentChunker.chunk(fullText, chunkSize, overlap);
 		int total = chunks.size();
 		log.info("[doc-batch] 开始 chars={}, chunkCount={}, chunkSize={}, maxChunks={}, budgetChars={}, fallbackSegments={}, fallbackSegmentChars={}",
-				fullText == null ? 0 : fullText.length(), total, chunkSize, maxChunks, budgetChars, fallbackSegments,
-				fallbackSegmentChars);
+				sourceChars, total, chunkSize, maxChunks, budgetChars, fallbackSegments, fallbackSegmentChars);
 
 		List<String> parts = new ArrayList<>();
 		int processed = 0;
@@ -162,10 +170,10 @@ public final class DocumentBatchProcessor {
 		long ms = System.currentTimeMillis() - t0;
 		log.info(
 				"[doc-batch] 结束 chunkCount={}, processed={}, coveredChunks={}, lightTierChunks={}, fallbackChunks={}, degraded={}, failed={}, materialChars={}, sourceChars={}, coveragePct={}, totalMs={}",
-				total, processed, processed, lightTier, fallback[0], degraded, failed, materialChars,
-				fullText == null ? 0 : fullText.length(), coveragePct, ms);
+				total, processed, processed, lightTier, fallback[0], degraded, failed, materialChars, sourceChars,
+				coveragePct, ms);
 		return new BatchResult(total, processed, degraded, digest, coverage, ms, processed, lightTier, fallback[0],
-				materialChars, coveragePct);
+				materialChars, coveragePct, List.copyOf(finalParts));
 	}
 
 	/** 规则扫描关键标识（不依赖模型）：编号/代码、日期、时限、条款号 */
