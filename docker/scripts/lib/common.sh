@@ -142,7 +142,7 @@ phx_prefetch_images() { # phx_prefetch_images <镜像>... → 全绿返回 0
       # 离线模式（2026-11-28 增）：镜像源 /v2/ 探活正常但 blob 传输挂死时，docker pull 会无限等。
       # 此模式**不联网**：只验「本地存在 + 架构相符 + docker save 可读」；缺本地镜像即失败并说明。
       if ! docker image inspect "$img" >/dev/null 2>&1; then
-        phx_log ERROR "  PHX_PREFETCH_OFFLINE=1 但本地无镜像: $img（该模式不联网拉取）"; bad=1; continue
+        phx_log ERROR "  PHX_PREFETCH_OFFLINE=1 但本地无镜像: ${img}（该模式不联网拉取）"; bad=1; continue
       fi
       if [ -n "${PHX_PREFETCH_PLATFORM:-}" ]; then
         have="$(docker image inspect "$img" --format '{{.Architecture}}')"

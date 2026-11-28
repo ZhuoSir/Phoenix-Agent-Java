@@ -140,7 +140,7 @@ do_migrate() {
   printf '  目标模型=%-6s 目标表=%-46s 维度=%s 空间键=%s\n' "$TO_MODEL" "$to_table" "$to_dims" "$space_key"
   printf '  条目数=%s 不重嵌（逐行原样拷贝 embedding）\n' "$(echo "$ids" | awk -F, '{print NF}')"
   if [ "$to_dims" != "-" ] && [ "$src_dims" != "-" ] && [ "$to_dims" != "$src_dims" ]; then
-    die "维度不一致（来源 $src_dims / 目标 $to_dims）⇒ 应走重建，不可搬迁"
+    die "维度不一致（来源 $src_dims / 目标 \${to_dims}）⇒ 应走重建，不可搬迁"
   fi
   if [ "$DRY_RUN" = "1" ]; then
     printf '\n  [--dry-run] 仅打印，不执行任何写操作。将执行：\n'
