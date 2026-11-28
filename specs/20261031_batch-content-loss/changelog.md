@@ -88,6 +88,15 @@ T-12/T-13 原本已有；T-09 本身即日志改造任务（其验证方式就�
 用户以 goal 口令「把这个修复完，自己验证，但是不要陷入一个问题出不来」显式授权**连续执行**（范围 T-06 起剩余），
 已落盘 tasks.md 头部；按组简报、硬中断点仍停；同一验证失败两次即换路/降级并记录（防死磕）。
 
+## v1.0.0 实施轮（2026-11-28，goal 连续执行）
+
+T-01~T-16 完成（14/15，T-17 打包中）。要点与取证见 `completion.md`。施工中的三次自纠（如实记）：
+1. `digestLongDoc` cacheKey 对 `docText().length()` 解引用 NPE（表格通道 docText=null）⇒ 改总行数做键第二段，当轮修复（commit e1c7b4fc body）
+2. coveragePct 原算**块覆盖率**却写进「为原文 Y 字的 Z%」⇒ 真栈 notice 出现「44688 字的 100%」误导 ⇒ 改字数占比（60b8f8cb）
+3. T-02 回归 R4c 变红（27≠20）⇒ 系 T-04 合并调用计入 chat 计数，回归脚本改关闭合并后断言（非逻辑回归）
+
+环境插曲：Docker VM 盘满致 postgres recovery PANIC（`No space left on device`）⇒ builder prune 8.4G + image prune 0.8G + 删 phx-jar-bcl/2.1.2 镜像后恢复，数据零丢失（用户/菜单/品牌/附件计数核对一致）；nginx 容器曾 Exited 致 9091 无响应，拉起后恢复。
+
 ### 待办
 
 - [ ] 确认①（requirements）——含 Q1 材料硬顶 60000 / Q2 表格类本期做否 / Q3 删「已全部处理」/ Q4 日志降级
