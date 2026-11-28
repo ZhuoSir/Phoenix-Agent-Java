@@ -40,7 +40,7 @@
   日志断言: 触顶时 WARN `[doc-batch] 材料裁剪 丢弃摘录段=N materialChars=before→after`；未触顶时该行不出现
   验收标准: 三条断言全中
 
-- [ ] T-06 表格/文章通道分流判定：按 mime + 扩展名（xlsx/xls/csv）判为表格通道、其余走文章通道；**csv 与非工作簿的行式文本**走"行边界切 + 表头随行"的轻量路径（无 POI）；判定必须可回归、不得误判散文
+- [x] T-06 表格/文章通道分流判定：按 mime + 扩展名（xlsx/xls/csv）判为表格通道、其余走文章通道；**csv 与非工作簿的行式文本**走"行边界切 + 表头随行"的轻量路径（无 POI）；判定必须可回归、不得误判散文
   关联: R-04 R-11 R-09 　依赖: T-01
   验证方式: ① 用 xlsx/xls/csv/纯散文 docx 四类样本各跑一次，断言分流结果（表格→表格通道、散文→文章通道）；② csv 样本断言每块首行是表头、无行被切断；③ 散文样本断言**不分批路径**行为逐字节不变（V-14 反例）
   日志断言: 每个附件一行 `[attach] channel=table|article attachmentId=… ext=… mime=…`；四类样本（xlsx/xls/csv/docx）各一条且判定正确（V-14 反例靠它）
@@ -48,13 +48,13 @@
 
 ## 组 3 · 缓存与并发正确性
 
-- [ ] T-07 缓存解耦：`digestCache` 只存**与问题无关的块摘要数组**；`【直接答案】`/标识重排每次现算；命中日志改「命中块摘要缓存」
+- [x] T-07 缓存解耦：`digestCache` 只存**与问题无关的块摘要数组**；`【直接答案】`/标识重排每次现算；命中日志改「命中块摘要缓存」
   关联: R-06 　依赖: T-02
   验证方式: 同一附件连问两问（Q1「专项管理代码」/Q2「会签时限」）⇒ 断言 Q2 材料中的 `【直接答案】` 只含时限相关句、不含 Q1 的代码答案；且第二问日志出现「命中块摘要缓存」而未重复调模型（模型调用计数不变）
   日志断言: 第二问出现 `[doc-batch] 命中块摘要缓存 attachmentId=… cachedChunks=N`，且**无新增** `单批完成` 行（模型调用计数不变）
   验收标准: 两条断言全中（BUG-217 关闭）
 
-- [ ] T-08 `question` 以参数贯穿 `prepare(...)` → `batchProcessOversized` → `digestLongDoc`，删除 `volatile currentQuestion` 字段；三条调用链（后台/前台/confirm）全部改到
+- [x] T-08 `question` 以参数贯穿 `prepare(...)` → `batchProcessOversized` → `digestLongDoc`，删除 `volatile currentQuestion` 字段；三条调用链（后台/前台/confirm）全部改到
   关联: R-07 　依赖: T-07
   验证方式: ① `grep -n "currentQuestion"` = 0；② `grep -n "\.prepare(" ` 列出的调用点逐个核对已传 question；③ 并发两问（两个 curl 同时发、同一附件不同问题）各自回答内容与自身问题一致
   日志断言: 并发两问各自的 `[doc-batch] 开始`/`结束` 行问题摘要互不交叉（逐条核对 sessionId/turnId，无串轮）

@@ -74,7 +74,8 @@ public class AgentChatController {
             var userProfile = UserProfile.builder().sessionId(sessionId).userId(userId).groups(userGroups).email(loginVO.getEmail()).userCode(loginVO.getUserCode()).name(loginVO.getRealName()).build();
             // T-06（react 族接入）：附件装配异步（阶段1 调多模态模型），包一层 flatMapMany；
             // attachmentIds 为空 ⇒ prepare 立即返回空上下文、enrich 原样返回 content ⇒ 行为逐字节不变（S1'）
-            return attachmentAssembler.prepare(request.getAttachmentIds(), userId).flatMapMany(ctx -> {
+            return attachmentAssembler.prepare(request.getAttachmentIds(), userId, null, request.getContent())
+                .flatMapMany(ctx -> {
             // streamCall 声明 checked Exception；lambda 内无法向外层 try 传播 ⇒ 就地转 Flux.error
             try {
             AgentInfoDto agentInfoDto = AgentInfoDto.builder().sn(request.getAgentSn()).userProfile(userProfile).message(attachmentAssembler.enrich(request.getContent(), ctx)).build();
