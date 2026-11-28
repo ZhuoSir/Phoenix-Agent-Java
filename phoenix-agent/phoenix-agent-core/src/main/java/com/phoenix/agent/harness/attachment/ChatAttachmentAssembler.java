@@ -261,6 +261,9 @@ public class ChatAttachmentAssembler {
 		}
 		String coverage = "表格 " + sheets.size() + " 表，行文本按块注入 " + covered + "/" + chunks.size()
 				+ " 块（无模型参与）" + (sampled ? "；超体量表按画像+样本处理，未逐行注入" : "");
+		log.info("[table-channel] sheets={} rowsTotal={} chunks={} covered={} sampled={} materialChars={}",
+				sheets.size(), sheets.stream().mapToInt(x -> x.rows().size()).sum(), chunks.size(), covered, sampled,
+				sourceChars);
 		return new DocumentBatchProcessor.BatchResult(chunks.size(), covered, sampled, String.join("\n\n", segments),
 				coverage, 0, covered, 0, 0, sourceChars, pctSafe(covered, chunks.size()), segments);
 	}

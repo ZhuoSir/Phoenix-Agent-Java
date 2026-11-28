@@ -153,19 +153,15 @@ public final class DocumentBatchProcessor {
 		finalParts = enforceMaterialCap(finalParts, materialMaxChars, trimmed);
 		String digest = String.join("\n\n", finalParts);
 		int materialChars = digest.length();
-		int coveragePct = pct(processed, total);
+		// T-09 口径修正：coveragePct = **字数占比**（材料/原文），与文案「为原文 Y 字的 Z%」一致；
+		// 块覆盖率由「摘要覆盖 processed/total 块」表达，两者不再混用
+		int coveragePct = pct(materialChars, sourceChars);
 		boolean degraded = lightTier > 0 || !failed.isEmpty();
-		// 文案必须"不撒谎"：有失败块时不能说"已全部处理"；有轻量档时必须说明（T-02 先保证不说谎，T-09 再统一措辞）
-		String coverage;
+		// T-09 / R-05：统一如实文案——覆盖块数/轻量档/兜底/材料占比，**不再出现「已全部处理」**
+		String coverage = "摘要覆盖 " + processed + "/" + total + " 块（轻量档 " + lightTier + " 块，兜底 " + fallback[0]
+				+ " 块）；进入材料约 " + materialChars + " 字，为原文 " + sourceChars + " 字的 " + coveragePct + "%";
 		if (!failed.isEmpty()) {
-			coverage = "共 " + total + " 块，成功 " + processed + " 块；第 " + failed + " 块处理失败";
-		}
-		else if (lightTier > 0) {
-			coverage = "共 " + total + " 块，覆盖 " + processed + " 块（其中 " + lightTier + " 块轻量档：超预算后只做原文采样+规则扫描）";
-		}
-		else {
-			coverage = "共 " + total + " 块，已全部处理"
-					+ (fallback[0] > 0 ? "（其中 " + fallback[0] + " 块模型输出不合格式，已用原文摘录+规则扫描兜底）" : "");
+			coverage += "；第 " + failed + " 块处理失败（其内容未进入材料）";
 		}
 		long ms = System.currentTimeMillis() - t0;
 		log.info(
@@ -265,12 +261,20 @@ public final class DocumentBatchProcessor {
 				return out.trim() + "\n【标识·规则扫描】" + scanned;
 			}
 			catch (Exception e) {
-				log.warn("[doc-batch] 单批失败 index={}, attempt={}/{}, error={}", c.index(), i, attempts, e.toString());
+				String msg = e.toString();
+				// Q4：「模型返回空内容/输出不合格式」会走重试或兜底，属可自愈 ⇒ INFO；真异常（超时/传输错误）仍 WARN
+				if (msg.contains("空内容") || msg.contains("不合格式")) {
+					log.info("[doc-batch] 单批模型输出不可用（空/不合格式/回声），转重试或兜底 index={}, attempt={}/{}",
+							c.index(), i, attempts);
+				}
+				else {
+					log.warn("[doc-batch] 单批失败 index={}, attempt={}/{}, error={}", c.index(), i, attempts, msg);
+				}
 			}
 		}
 		// 模型不守格式/失败 ⇒ **确定性兜底**（不判失败、不丢内容）
 		fallback[0]++;
-		log.warn("[doc-batch] 块{}/{} 模型输出不可用，改用确定性兜底（原文摘录+规则扫描）", c.index() + 1, total);
+		log.info("[doc-batch] 块{}/{} 模型输出不可用，转确定性兜底（原文采样+规则扫描）", c.index() + 1, total);
 		return deterministicExtract(c, fallbackSegments, fallbackSegmentChars);
 	}
 
