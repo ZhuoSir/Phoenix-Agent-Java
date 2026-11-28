@@ -69,7 +69,7 @@ public class HarnessChatServiceImpl implements HarnessChatService {
         if (!injection.ok()) {
             return Mono.error(new IllegalArgumentException(injection.errorMsg()));
         }
-        return attachmentAssembler.prepare(request.getAttachmentIds(), request.getUserId())
+        return attachmentAssembler.prepare(request.getAttachmentIds(), request.getUserId(), null, request.getMessage())
                 .flatMap(ctx -> harnessAgent.call(buildUserMessage(request, ctx), buildRuntimeContext(request, injection.block())));
     }
 
@@ -80,7 +80,7 @@ public class HarnessChatServiceImpl implements HarnessChatService {
         if (!injection.ok()) {
             return Mono.error(new IllegalArgumentException(injection.errorMsg()));
         }
-        return attachmentAssembler.prepare(request.getAttachmentIds(), request.getUserId())
+        return attachmentAssembler.prepare(request.getAttachmentIds(), request.getUserId(), null, request.getMessage())
                 .flatMap(ctx -> harnessAgent.call(buildUserMessage(request, ctx), buildRuntimeContext(request, injection.block())));
     }
 

@@ -28,6 +28,8 @@ while [ $# -gt 0 ]; do
 done
 [ -d "$PAYLOAD" ] || { phx_log ERROR "payload 目录不存在: ${PAYLOAD}"; exit 2; }
 PAYLOAD="$(cd "$PAYLOAD" && pwd)"
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
 VERSION="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$PAYLOAD/manifest.json" | head -1)"
 PKGARCH="$(sed -n 's/.*"arch": *"\([^"]*\)".*/\1/p' "$PAYLOAD/manifest.json" | head -1)"
 [ -n "$VERSION" ] && [ -n "$PKGARCH" ] || { phx_log ERROR "manifest 字段解析失败: ${PAYLOAD}/manifest.json"; exit 2; }

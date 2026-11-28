@@ -83,6 +83,42 @@
 12 个任务（T-01~T-08、T-14~T-17）各补一行 `日志断言:`，写明"跑什么 + 日志里必须出现哪几行"；
 T-12/T-13 原本已有；T-09 本身即日志改造任务（其验证方式就是日志断言）。表检全绿。
 
+### 执行模式变更（2026-11-28）
+
+用户以 goal 口令「把这个修复完，自己验证，但是不要陷入一个问题出不来」显式授权**连续执行**（范围 T-06 起剩余），
+已落盘 tasks.md 头部；按组简报、硬中断点仍停；同一验证失败两次即换路/降级并记录（防死磕）。
+
+## v1.0.0 实施轮（2026-11-28，goal 连续执行）
+
+T-01~T-16 完成（14/15，T-17 打包中）。要点与取证见 `completion.md`。施工中的三次自纠（如实记）：
+1. `digestLongDoc` cacheKey 对 `docText().length()` 解引用 NPE（表格通道 docText=null）⇒ 改总行数做键第二段，当轮修复（commit e1c7b4fc body）
+2. coveragePct 原算**块覆盖率**却写进「为原文 Y 字的 Z%」⇒ 真栈 notice 出现「44688 字的 100%」误导 ⇒ 改字数占比（60b8f8cb）
+3. T-02 回归 R4c 变红（27≠20）⇒ 系 T-04 合并调用计入 chat 计数，回归脚本改关闭合并后断言（非逻辑回归）
+
+环境插曲：Docker VM 盘满致 postgres recovery PANIC（`No space left on device`）⇒ builder prune 8.4G + image prune 0.8G + 删 phx-jar-bcl/2.1.2 镜像后恢复，数据零丢失（用户/菜单/品牌/附件计数核对一致）；nginx 容器曾 Exited 致 9091 无响应，拉起后恢复。
+
+## T-17 交付（2026-11-28）
+
+arm64 包手动组装（package.sh 步骤 3-4 因镜像源 blob 传输全挂死无法走标准流程）：
+从已有 phoenix-backend:2.1.3 / phoenix-frontend:2.1.3 镜像 + v2.1.2 arm64 包的 deploy 资产组装，
+补 .env.example/init/nginx（手动组装首轮漏掉），覆盖最新脚本（含 bash 3.2 修复 + gate.sh OUT 绝对路径修复）。
+
+门禁五项全 PASS（73s）：sha256sums / jar-readable / prereq-match / upgrade-entry / fresh-db-install
+证据：`docker/dist/gate-2.1.3-arm64-v3-20261128-211526/`
+
+产物：`docker/dist/phoenix-2.1.3-arm64.tar.gz` 1.7G
+sha256：`23d9706c05cf534f48de951ea3e168f02ccbe97d1b37b90b0245b3da498f4d2b`
+
+amd64 包：今日所有镜像源（1ms.run/daocloud/nju/rat.dev/docker.io）blob 传输全部挂死，
+且构建基础镜像（maven/node/nginx/ES）被磁盘清理误删后无法重新拉取 ⇒ **今日无法产出**。
+网络恢复后重跑：`PHX_PREFETCH_OFFLINE=0 bash docker/scripts/package.sh --arch amd64 --version 2.1.3 --mirror <可用源>`
+
+施工中修掉的交付链缺陷（均记 BUG-219）：
+1. upgrade.sh / common.sh / install.sh / vector-ops.sh：bash 3.2 UTF-8 变量边界（\$VAR 后跟中文 ⇒ unbound variable）
+2. gate.sh：OUT 相对路径致 upgrade-entry 门禁误报 FAIL
+3. package.sh：phx_prefetch_images 增 PHX_PREFETCH_OFFLINE 离线模式（L-117：探活≠传输可用）
+
+### 待办
 ### 待办
 
 - [ ] 确认①（requirements）——含 Q1 材料硬顶 60000 / Q2 表格类本期做否 / Q3 删「已全部处理」/ Q4 日志降级

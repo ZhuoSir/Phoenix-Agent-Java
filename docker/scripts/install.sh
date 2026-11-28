@@ -66,7 +66,7 @@ phx_step 1 $TOTAL "环境探测（三查制度化，L-12）" && {
   case "$MARCH" in x86_64) MARCH=amd64;; aarch64|arm64) MARCH=arm64;; esac
   if [ "$MARCH" != "$PKGARCH" ]; then
     if [ "${PHOENIX_ALLOW_ARCH_MISMATCH:-0}" = "1" ]; then
-      phx_log WARN "架构不符但已显式允许（包=$PKGARCH 本机=$MARCH）——将以模拟方式运行，仅供本机验证/演练"
+      phx_log WARN "架构不符但已显式允许（包=$PKGARCH 本机=\${MARCH}）——将以模拟方式运行，仅供本机验证/演练"
     else
       phx_fail 1 $TOTAL "架构不符：包=$PKGARCH 本机=${MARCH}（换对应 --arch 的包）"
     fi

@@ -64,6 +64,8 @@ public class ChatAttachmentAssembler {
 
 	private final HarnessModelRegistry harnessModelRegistry;
 
+	private final com.phoenix.data.service.chat.TableWorkbookReader tableWorkbookReader;
+
 	/** 装配结果：注入文本 + 用户可见告知 + 是否降级 */
 	public record Context(String injectedText, List<String> notices, boolean degraded) {
 
@@ -78,7 +80,8 @@ public class ChatAttachmentAssembler {
 	}
 
 	/** 单个附件的载入结果（阶段1 之前） */
-	private record Loaded(ChatAttachment att, String docText, String docNotice, byte[] imageBytes) {
+	private record Loaded(ChatAttachment att, String docText, String docNotice, byte[] imageBytes,
+			AttachmentChannel channel, com.phoenix.data.service.chat.TableWorkbookReader.WorkbookTables tables) {
 	}
 
 	/**
@@ -102,14 +105,13 @@ public class ChatAttachmentAssembler {
 	 */
 	public Mono<Context> prepare(List<Long> attachmentIds, String viewerId,
 			java.util.function.Consumer<String> progress, String question) {
-		this.currentQuestion = question;
 		if (attachmentIds == null || attachmentIds.isEmpty()) {
 			return Mono.just(Context.none());
 		}
 		boolean superAdmin = viewerId != null && adminRoleGuard.isAdmin(viewerId);
 		return Mono.fromCallable(() -> load(attachmentIds, viewerId, superAdmin))
 			.subscribeOn(Schedulers.boundedElastic())
-			.flatMap(loaded -> batchProcessOversized(loaded, progress))
+			.flatMap(loaded -> batchProcessOversized(loaded, progress, question))
 			.flatMap(this::describeImages);
 	}
 
@@ -117,152 +119,240 @@ public class ChatAttachmentAssembler {
 	private record DigestResult(String digest, String coverage) {
 	}
 
+	/**
+	 * 缓存值（T-07 / R-06）：**只存与用户问题无关**的块摘要段与覆盖率说明。
+	 * 按问题生成的【直接答案】/标识重排每次现算 ⇒ 换问题不会命中上一问的答案（BUG-217）。
+	 */
+	private record CachedBatch(java.util.List<String> segments, String coverage) {
+	}
+
 	/** T-08：同轮同附件幂等缓存（key=attachmentId:chars，10 分钟过期） */
 	private final java.util.Map<String, Object[]> digestCache = new java.util.concurrent.ConcurrentHashMap<>();
 
-	/** 当前轮用户问题（B：检索式前置用；仅本实例短暂使用） */
-	private volatile String currentQuestion;
 
 	/** T-09：超长文档分批（长度 > maxExtractChars 才触发；否则原样返回，R-10） */
-	private Mono<List<Loaded>> batchProcessOversized(List<Loaded> loaded, java.util.function.Consumer<String> progress) {
+	private Mono<List<Loaded>> batchProcessOversized(List<Loaded> loaded, java.util.function.Consumer<String> progress,
+			String question) {
 		boolean anyOversized = loaded.stream()
-			.anyMatch(l -> l.docText() != null && l.docText().length() > documentExtractor.getMaxExtractChars());
+			.anyMatch(l -> (l.docText() != null && l.docText().length() > documentExtractor.getMaxExtractChars())
+					|| (l.tables() != null && l.docText() == null));
 		if (!anyOversized) {
 			return Mono.just(loaded);
 		}
 		return Mono.fromCallable(() -> {
 			List<Loaded> out = new ArrayList<>();
 			for (Loaded l : loaded) {
-				if (l.docText() == null || l.docText().length() <= documentExtractor.getMaxExtractChars()) {
+				boolean isTable = l.tables() != null && l.docText() == null;
+				if (!isTable
+						&& (l.docText() == null || l.docText().length() <= documentExtractor.getMaxExtractChars())) {
 					out.add(l);
 					continue;
 				}
-				DigestResult dr = digestLongDoc(l, progress);
+				DigestResult dr = digestLongDoc(l, progress, question);
 				if (dr == null) {
 					out.add(l);
 					continue;
 				}
-				String notice = "附件《" + l.att().getFileName() + "》内容较长，已分批处理（摘要+关键标识+关键摘录）；"
+				String notice = (isTable
+						? "附件《" + l.att().getFileName() + "》为表格，已按「结构画像 + 表头随行分块」处理；"
+						: "附件《" + l.att().getFileName() + "》内容较长，已分批处理（摘要+关键标识+关键摘录）；")
 						+ dr.coverage();
 				log.info("[doc-batch] digest 就绪: attachmentId={}, digestChars={}, head={}", l.att().getId(),
 						dr.digest() == null ? 0 : dr.digest().length(),
 						dr.digest() == null ? "" : dr.digest().replace("\n", " ").substring(0,
 								Math.min(600, dr.digest().length())));
-				out.add(new Loaded(l.att(), dr.digest(), notice, null));
+				out.add(new Loaded(l.att(), dr.digest(), notice, null, l.channel(), l.tables()));
 			}
 			return out;
 		}).subscribeOn(Schedulers.boundedElastic());
 	}
 
-	/** A+B：按问题关键词从全文里挑出「标签—值」原文句，作为直接答案（首尾各注入一次） */
-	private static String buildDirectAnswer(String text, String question) {
-		if (text == null || question == null || question.isBlank()) {
-			return "";
-		}
-		String[] keys = { "代码", "编号", "文号", "时限", "日期", "金额", "比例", "部门", "责任人" };
-		java.util.List<String> hits = new java.util.ArrayList<>();
-		for (String ctx : DocumentBatchProcessor.scanLabeledContexts(text, 24)) {
-			for (String k : keys) {
-				if (question.contains(k) && ctx.contains(k)) {
-					hits.add("「" + k + "」" + ctx);
-					break;
-				}
-			}
-			if (hits.size() >= 3) {
-				break;
-			}
-		}
-		return String.join("\n", hits);
+	private static int pctSafe(int a, int b) {
+		return b == 0 ? 0 : (int) Math.round(a * 100.0 / b);
 	}
 
-	/** B：按用户问题关键词把最相关的前文提到最上面（代码/编号/文号/日期/时限/金额） */
-	private static java.util.List<String> prioritizeByQuestion(java.util.List<String> ctxs, String question) {
-		if (question == null || question.isBlank() || ctxs.isEmpty()) {
-			return ctxs;
+	/**
+	 * 表格通道（T-14/T-15 / R-11~R-14）：画像 + 表头随行分块；超体量表降级为画像+首尾样本。
+	 * 返回的 BatchResult.segments 已含画像块与警告块（均与问题无关，可随缓存复用）。
+	 */
+	private DocumentBatchProcessor.BatchResult digestWorkbook(Loaded l, DocumentBatchProcessor.Options opt,
+			DocumentBatchProcessor.ChatFn chatFn, java.util.function.BiConsumer<Integer, Integer> progressFn) {
+		int maxRows = documentExtractor.getTableMaxRows();
+		int maxCols = documentExtractor.getTableMaxCols();
+		int maxSheets = documentExtractor.getTableMaxSheets();
+		int sampleRows = documentExtractor.getTableSampleRows();
+		List<com.phoenix.data.service.chat.TableWorkbookReader.SheetTable> sheets = l.tables().sheets();
+		List<String> profiles = new ArrayList<>();
+		List<String> bookWarnings = new ArrayList<>(l.tables().warnings());
+		List<DocumentChunker.Chunk> chunks = new ArrayList<>();
+		boolean sampled = false;
+		int off = 0;
+		int sourceChars = 0;
+		if (sheets.size() > maxSheets) {
+			bookWarnings.add("共 " + sheets.size() + " 个工作表，超过上限 " + maxSheets + "，第 " + (maxSheets + 1)
+					+ " 表起仅出画像+首尾样本");
 		}
-		String[] keys = { "代码", "编号", "文号", "日期", "时限", "金额", "比例", "部门", "责任人" };
-		java.util.List<String> hit = new java.util.ArrayList<>();
-		java.util.List<String> rest = new java.util.ArrayList<>();
-		for (String c : ctxs) {
-			boolean matched = false;
-			for (String k : keys) {
-				if (question.contains(k) && c.contains(k)) {
-					matched = true;
-					break;
+		for (int si = 0; si < sheets.size(); si++) {
+			com.phoenix.data.service.chat.TableWorkbookReader.SheetTable t = sheets.get(si);
+			profiles.add(com.phoenix.data.service.chat.TableProfiler
+				.render(com.phoenix.data.service.chat.TableProfiler.profile(t)));
+			boolean over = si >= maxSheets || t.rows().size() > maxRows || t.headers().size() > maxCols;
+			if (over) {
+				sampled = true;
+				log.warn("[table-parse] 超体量 sheet={} rows={} cols={} sheetIdx={} ⇒ 画像+首尾样本", t.name(),
+						t.rows().size(), t.headers().size(), si + 1);
+				bookWarnings.add("工作表「" + t.name() + "」超体量护栏，按画像+首尾样本处理，未逐行注入");
+				String text = TableMaterialRenderer.sampleSheetText(t, maxCols, sampleRows);
+				chunks.add(new DocumentChunker.Chunk(chunks.size(), text, off, off + text.length()));
+				off += text.length();
+				sourceChars += text.length();
+			}
+			else {
+				String text = TableMaterialRenderer.sheetRowText(t, maxCols);
+				sourceChars += text.length();
+				for (String rc : RowTableSplitter.splitWithHeader(text, opt.chunkSize())) {
+					chunks.add(new DocumentChunker.Chunk(chunks.size(), rc, off, off + rc.length()));
+					off += rc.length();
 				}
 			}
-			(matched ? hit : rest).add(c);
 		}
-		hit.addAll(rest);
-		return hit;
+		// 行文本总量超材料硬顶 ⇒ 全表改样本模式（R-14：保画像+首尾样本+总行数，不撑爆上下文）
+		if (sourceChars > opt.materialMaxChars()) {
+			log.warn("[table-parse] 行文本总量 {} 字超材料硬顶 {} ⇒ 全表改画像+首尾样本", sourceChars,
+					opt.materialMaxChars());
+			bookWarnings.add("行文本总量超材料硬顶，全部工作表按画像+首尾样本处理，未逐行注入");
+			chunks = new ArrayList<>();
+			off = 0;
+			sourceChars = 0;
+			sampled = true;
+			for (com.phoenix.data.service.chat.TableWorkbookReader.SheetTable t2 : sheets) {
+				String text = TableMaterialRenderer.sampleSheetText(t2, maxCols, sampleRows);
+				chunks.add(new DocumentChunker.Chunk(chunks.size(), text, off, off + text.length()));
+				off += text.length();
+				sourceChars += text.length();
+			}
+		}
+		List<String> segments = new ArrayList<>();
+		segments.add(String.join("\n", profiles));
+		int covered = chunks.size();
+		if (chatFn == null) {
+			// 无模型：行文本/样本逐块原样入材料（确定性，覆盖=块数）
+			segments.addAll(chunks.stream().map(DocumentChunker.Chunk::text).toList());
+		}
+		else {
+			DocumentBatchProcessor.BatchResult r = DocumentBatchProcessor.processChunks(chunks, sourceChars, opt,
+					chatFn, progressFn);
+			segments.addAll(r.segments());
+			covered = r.coveredChunks();
+			if (!bookWarnings.isEmpty()) {
+				segments.add("【表格读取警告】\n- " + String.join("\n- ", bookWarnings));
+				String coverage = r.coverageNote() + (sampled ? "；超体量表按画像+样本处理，未逐行注入" : "");
+				return new DocumentBatchProcessor.BatchResult(r.totalChunks(), r.processedChunks(),
+						r.degraded() || sampled, r.digest(), coverage, r.elapsedMs(), covered, r.lightTierChunks(),
+						r.fallbackChunks(), r.materialChars(), r.coveragePct(), segments);
+			}
+			String coverage = r.coverageNote() + (sampled ? "；超体量表按画像+样本处理，未逐行注入" : "");
+			return new DocumentBatchProcessor.BatchResult(r.totalChunks(), r.processedChunks(), r.degraded() || sampled,
+					r.digest(), coverage, r.elapsedMs(), covered, r.lightTierChunks(), r.fallbackChunks(),
+					r.materialChars(), r.coveragePct(), segments);
+		}
+		if (!bookWarnings.isEmpty()) {
+			segments.add("【表格读取警告】\n- " + String.join("\n- ", bookWarnings));
+		}
+		String coverage = "表格 " + sheets.size() + " 表，行文本按块注入 " + covered + "/" + chunks.size()
+				+ " 块（无模型参与）" + (sampled ? "；超体量表按画像+样本处理，未逐行注入" : "");
+		log.info("[table-channel] sheets={} rowsTotal={} chunks={} covered={} sampled={} materialChars={}",
+				sheets.size(), sheets.stream().mapToInt(x -> x.rows().size()).sum(), chunks.size(), covered, sampled,
+				sourceChars);
+		return new DocumentBatchProcessor.BatchResult(chunks.size(), covered, sampled, String.join("\n\n", segments),
+				coverage, 0, covered, 0, 0, sourceChars, pctSafe(covered, chunks.size()), segments);
 	}
 
 	/** 调模型逐批抽要点（同步，运行在 boundedElastic） */
-	private DigestResult digestLongDoc(Loaded l, java.util.function.Consumer<String> progress) {
-		// T-08：同附件同长度 10 分钟内只处理一次（重试/并发不重复计费）
-		String cacheKey = l.att().getId() + ":" + l.docText().length();
+	private DigestResult digestLongDoc(Loaded l, java.util.function.Consumer<String> progress, String question) {
+		// T-07/T-08：同附件同长度 10 分钟内**模型批处理**只跑一次；缓存值不含问题相关内容
+		// 表格通道 docText 为 null ⇒ 用总行数做缓存键的第二段（T-14 修复 NPE）
+		int sizeKey = l.docText() != null ? l.docText().length()
+				: (l.tables() == null ? 0 : l.tables().sheets().stream().mapToInt(t -> t.rows().size()).sum());
+		String cacheKey = l.att().getId() + ":" + sizeKey;
+		CachedBatch cb = null;
 		Object[] cached = digestCache.get(cacheKey);
 		if (cached != null && (long) cached[0] > System.currentTimeMillis()) {
-			DigestResult hit = (DigestResult) cached[1];
-			log.info("[doc-batch] 命中幂等缓存，跳过重复分批: attachmentId={}, chunkChars={}", l.att().getId(),
-					l.docText().length());
+			cb = (CachedBatch) cached[1];
+			log.info("[doc-batch] 命中块摘要缓存，跳过重复模型批处理: attachmentId={}, cachedChunks={}, sizeKey={}",
+					l.att().getId(), cb.segments().size(), sizeKey);
 			if (progress != null) {
-				progress.accept(hit.coverage());
+				progress.accept(cb.coverage());
 			}
-			return hit;
 		}
 		try {
-			ChatModelBase model = harnessModelRegistry.getOpenAIChatModel();
-			if (model == null) {
-				log.warn("[doc-batch] 无可用 CHAT 模型，跳过分批（保持原文注入）: file={}", l.att().getFileName());
-				return null;
-			}
-			DocumentBatchProcessor.ChatFn chatFn = prompt -> {
-				UserMessage msg = new UserMessage(List.of(TextBlock.builder().text(prompt).build()));
-				// 本地小模型（qwen3:8b）思考链很长：关思考 + 限输出，避免单批超过超时或重复 token
-				GenerateOptions opts = GenerateOptions.builder()
-					.temperature(0.2)
-					.maxTokens(800)
-					.thinkingBudget(0)
-					.build();
-				StringBuilder sb = model.stream(List.of(msg), List.of(), opts)
-					.map(r -> textOf(r.getContent()))
-					.reduce(new StringBuilder(), StringBuilder::append)
-					.block(java.time.Duration.ofSeconds(documentExtractor.getChunkTimeoutSeconds()));
-				return sb == null ? null : sb.toString();
-			};
-			DocumentBatchProcessor.BatchResult r = DocumentBatchProcessor.process(l.docText(),
-					documentExtractor.getChunkSize(), documentExtractor.getChunkOverlap(),
-					documentExtractor.getMaxChunks(), 20000, 1, chatFn, (i, n) -> {
-						if (progress != null) {
-							progress.accept("正在处理第 " + i + "/" + n + " 批…");
-						}
-					});
-			if (progress != null) {
-				progress.accept(r.coverageNote());
-			}
-			// A：标签化上下文（保留「专项管理代码 TC-8899」这种绑定）；B：按用户问题关键词前置
-			java.util.List<String> ctxs = DocumentBatchProcessor.scanLabeledContexts(l.docText(), 24);
-			ctxs = prioritizeByQuestion(ctxs, currentQuestion);
-			StringBuilder idHeaderBuf = new StringBuilder();
-			if (!ctxs.isEmpty()) {
-				idHeaderBuf.append("【全文关键标识（含上下文，规则扫描逐字保留）】\n");
-				for (int i = 0; i < Math.min(10, ctxs.size()); i++) {
-					idHeaderBuf.append("- ").append(ctxs.get(i)).append('\n');
+			if (cb == null) {
+				ChatModelBase model = harnessModelRegistry.getOpenAIChatModel();
+				if (model == null && l.tables() == null) {
+					log.warn("[doc-batch] 无可用 CHAT 模型，跳过分批（保持原文注入）: file={}", l.att().getFileName());
+					return null;
 				}
-				idHeaderBuf.append('\n');
+				if (model == null) {
+					log.warn("[doc-batch] 无可用 CHAT 模型，表格通道走确定性注入（画像+行文本/样本）: file={}",
+							l.att().getFileName());
+				}
+				DocumentBatchProcessor.ChatFn chatFn = model == null ? null : prompt -> {
+					UserMessage msg = new UserMessage(List.of(TextBlock.builder().text(prompt).build()));
+					// 本地小模型（qwen3:8b）思考链很长：关思考 + 限输出，避免单批超过超时或重复 token
+					GenerateOptions opts = GenerateOptions.builder()
+						.temperature(0.2)
+						.maxTokens(800)
+						.thinkingBudget(0)
+						.build();
+					StringBuilder sb = model.stream(List.of(msg), List.of(), opts)
+						.map(r -> textOf(r.getContent()))
+						.reduce(new StringBuilder(), StringBuilder::append)
+						.block(java.time.Duration.ofSeconds(documentExtractor.getChunkTimeoutSeconds()));
+					return sb == null ? null : sb.toString();
+				};
+				// T-01/T-03：分批参数（预算、兜底采样粒度）全部来自配置，不再用字面量
+				DocumentBatchProcessor.Options opt = new DocumentBatchProcessor.Options(documentExtractor.getChunkSize(),
+					documentExtractor.getChunkOverlap(), documentExtractor.getMaxChunks(),
+					documentExtractor.getBatchBudgetChars(), documentExtractor.getFallbackSegments(),
+						documentExtractor.getFallbackSegmentChars(), documentExtractor.getMergeEveryChunks(), 1,
+						documentExtractor.getMaterialMaxChars());
+				java.util.function.BiConsumer<Integer, Integer> progressFn = (i, n) -> {
+					if (progress != null) {
+						progress.accept("正在处理第 " + i + "/" + n + " 批…");
+					}
+				};
+				DocumentBatchProcessor.BatchResult r;
+				if (l.tables() != null) {
+					r = digestWorkbook(l, opt, chatFn, progressFn);
+				}
+				else if (l.channel() == AttachmentChannel.TABLE_CSV || l.channel() == AttachmentChannel.ROWISH_TEXT) {
+				// T-06 / R-04：行式文本不走文章切分——行边界切块 + 每块带表头（无 POI、零新依赖）
+					List<String> rowChunks = RowTableSplitter.splitWithHeader(l.docText(), documentExtractor.getChunkSize());
+					List<DocumentChunker.Chunk> chunks = new ArrayList<>();
+					int off = 0;
+					for (int ci = 0; ci < rowChunks.size(); ci++) {
+						String rc = rowChunks.get(ci);
+						chunks.add(new DocumentChunker.Chunk(ci, rc, off, off + rc.length()));
+						off += rc.length();
+					}
+					log.info("[attach] 行式通道切分: attachmentId={}, chunks={}, 首块行数={}", l.att().getId(), chunks.size(),
+							chunks.isEmpty() ? 0 : RowTableSplitter.dataRowCount(chunks.get(0).text()) + 1);
+					r = DocumentBatchProcessor.processChunks(chunks, l.docText().length(), opt, chatFn, progressFn);
+				}
+				else {
+					r = DocumentBatchProcessor.process(l.docText(), opt, chatFn, progressFn);
+				}
+				if (progress != null) {
+					progress.accept(r.coverageNote());
+				}
+				cb = new CachedBatch(r.segments(), r.coverageNote());
+				digestCache.put(cacheKey, new Object[] { System.currentTimeMillis() + 10 * 60 * 1000L, cb });
 			}
-			String idHeader = idHeaderBuf.toString();
-			// A+B 强化：把"问题关键词命中"的那些上下文抽成【直接答案】，**首尾各放一次**
-			// （8B 模型对长材料的中间内容注意力弱，首尾锚点显著提升命中率）
-			String direct = buildDirectAnswer(l.docText(), currentQuestion);
-			if (!direct.isEmpty()) {
-				idHeader = "【直接答案（规则匹配原文，逐字）】\n" + direct + "\n\n" + idHeader;
-			}
-			String tailDirect = direct.isEmpty() ? "" : "\n\n【再次强调·直接答案】" + direct;
-			DigestResult result = new DigestResult(idHeader + r.digest() + tailDirect, r.coverageNote());
-			digestCache.put(cacheKey, new Object[] { System.currentTimeMillis() + 10 * 60 * 1000L, result });
-			return result;
+			// T-07 / R-06：以下前置内容**与问题相关**，每次现算、不进缓存；T-08：问题以参数传入（无单例字段）
+			String[] prefix = QuestionPrefixBuilder.prefixAndTail(l.docText(), question);
+			String idHeader = prefix[0];
+			String tailDirect = prefix[1];
+			return new DigestResult(idHeader + String.join("\n\n", cb.segments()) + tailDirect, cb.coverage());
 		}
 		catch (Exception e) {
 			log.warn("[doc-batch] 分批失败，回退原文注入: file={}, reason={}", l.att().getFileName(), e.toString());
@@ -296,10 +386,10 @@ public class ChatAttachmentAssembler {
 				if ("IMAGE".equals(att.getKind())) {
 					if (bytes.length > MAX_IMAGE_BYTES) {
 						out.add(new Loaded(att, null, "图片过大（超过 " + (MAX_IMAGE_BYTES / 1024 / 1024)
-								+ "MB），本次未参与图片理解", null));
+								+ "MB），本次未参与图片理解", null, null, null));
 					}
 					else {
-						out.add(new Loaded(att, null, null, bytes));
+						out.add(new Loaded(att, null, null, bytes, null, null));
 					}
 				}
 				else {
@@ -309,7 +399,7 @@ public class ChatAttachmentAssembler {
 					ChatDocumentExtractor.ExtractResult er = documentExtractor.extract(bytes, att.getMime(), att.getFileName());
 					if (!er.isOk()) {
 						out.add(new Loaded(att, null, "附件《" + att.getFileName() + "》解析失败：" + er.getFailureReason()
-								+ "（其内容未参与本次回答）", null));
+								+ "（其内容未参与本次回答）", null, null, null));
 						continue;
 					}
 					String notice = er.isTruncated()
@@ -317,13 +407,42 @@ public class ChatAttachmentAssembler {
 									+ documentExtractor.getSafeMaxChars() + " 字符），仅处理前 "
 									+ documentExtractor.getSafeMaxChars() + " 字符")
 							: null;
-					out.add(new Loaded(att, er.getText(), notice, null));
+					// T-06：通道判定 + 逐附件日志（判定保守：散文必为 ARTICLE，见 V-14 反例）
+					AttachmentChannel channel = AttachmentChannel.route(att.getMime(), att.getExt(), er.getText());
+					log.info("[attach] channel={} attachmentId={} ext={} mime={} chars={}", channel, id, att.getExt(),
+							att.getMime(), er.getText() == null ? 0 : er.getText().length());
+					if (channel == AttachmentChannel.TABLE_WORKBOOK) {
+						// T-12/T-14：工作簿走结构化读取，不再用 Tika 拉平文本
+						try {
+							com.phoenix.data.service.chat.TableWorkbookReader.WorkbookTables tables = tableWorkbookReader
+								.read(bytes);
+							int totalRows = tables.sheets().stream().mapToInt(t -> t.rows().size()).sum();
+							log.info("[table-parse] 读取成功 attachmentId={} sheets={} totalRows={} warnings={}", id,
+									tables.sheets().size(), totalRows, tables.warnings().size());
+							String rendered = TableMaterialRenderer.renderSmall(tables,
+									documentExtractor.getTableMaxCols());
+							if (rendered.length() <= documentExtractor.getMaxExtractChars()) {
+								// 小表：画像+全行直接注入，不触发分批（R-09 精神：能全给就全给）
+								out.add(new Loaded(att, rendered, null, null, channel, tables));
+							}
+							else {
+								out.add(new Loaded(att, null, null, null, channel, tables));
+							}
+						}
+						catch (Exception e) {
+							log.warn("[table-parse] 表格读取失败，按解析失败告知: attachmentId={}, reason={}", id, e.toString());
+							out.add(new Loaded(att, null, "附件《" + att.getFileName() + "》表格结构无法读取：" + e.getMessage()
+									+ "（其内容未参与本次回答）", null, channel, null));
+						}
+						continue;
+					}
+					out.add(new Loaded(att, er.getText(), notice, null, channel, null));
 				}
 			}
 			catch (Exception e) {
 				// 单个附件失败不拖垮整轮：记告知，继续装配其余附件
 				log.warn("附件装配失败: id={}, reason={}", id, e.getMessage());
-				out.add(new Loaded(null, null, "附件(id=" + id + ")不可用：" + e.getMessage(), null));
+				out.add(new Loaded(null, null, "附件(id=" + id + ")不可用：" + e.getMessage(), null, null, null));
 			}
 		}
 		return out;

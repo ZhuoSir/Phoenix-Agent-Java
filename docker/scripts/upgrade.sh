@@ -73,7 +73,7 @@ cf_of()    { docker inspect --format '{{index .Config.Labels "com.docker.compose
 
 if [ "$MODE" = package ]; then
   cd "$PKG_DIR"
-  echo "[upgrade] 场景 = 交付包升级（包目录 $PKG_DIR，版本 $(grep -o '"version"[^,]*' manifest.json 2>/dev/null | head -1 | tr -d '" ' )）"
+  echo "[upgrade] 场景 = 交付包升级（包目录 ${PKG_DIR}，版本 $(grep -o '"version"[^,]*' manifest.json 2>/dev/null | head -1 | tr -d '" ' )）"
 
   # ① 项目名：多栈并存必须显式指定，否则会升错对象
   if [ -z "$PROJ" ]; then
@@ -96,7 +96,7 @@ if [ "$MODE" = package ]; then
     fi
     PROJ=$(proj_of "$C")
     [ -n "$PROJ" ] || { echo "[upgrade] ❌ 容器 $C 没有 compose 项目标签，请用 --project 指定" >&2; exit 1; }
-    echo "[upgrade] 自动探测 项目名 = $PROJ（来自容器 $C）"
+    echo "[upgrade] 自动探测 项目名 = ${PROJ}（来自容器 ${C}）"
   fi
 
   # ② 旧 .env：承接它才不会换库密码/端口（丢了就连不上旧数据卷）
@@ -125,7 +125,7 @@ if [ "$MODE" = package ]; then
     fi
     echo "[upgrade] 自动探测 旧 .env = $ENV_FROM"
     if [ -n "$CF" ] && [ "$(dirname "$CF")" != "$(dirname "$ENV_FROM")" ]; then
-      echo "[upgrade] ⚠️ 该 .env 不在旧安装的 compose 目录（$CF）同层，请确认是目标环境的库密码；" >&2
+      echo "[upgrade] ⚠️ 该 .env 不在旧安装的 compose 目录（${CF}）同层，请确认是目标环境的库密码；" >&2
       echo "          不确定就显式给：--env-from <旧安装目录>/docker/.env" >&2
     fi
   fi
@@ -153,7 +153,7 @@ if [ "$MODE" = package ]; then
   CODE=$(curl -s -o /dev/null -m 10 -w '%{http_code}' -X POST "http://127.0.0.1:$PORT/api/privilege/auth/login" \
          -H 'Content-Type: application/json' -d '{"username":"admin","password":"123456"}' 2>/dev/null || echo 000)
   echo "  地址   http://127.0.0.1:$PORT"
-  echo "  登录   HTTP=$CODE（200=默认口令可用；若已改密，非 200 属正常，请用实际账号登录复验）"
+  echo "  登录   HTTP=${CODE}（200=默认口令可用；若已改密，非 200 属正常，请用实际账号登录复验）"
   docker ps --filter "name=${PROJ}-" --format '  容器   {{.Names}} | {{.Image}} | {{.Status}}'
   echo "  台账   docker exec ${PROJ}-postgres-1 psql -U phoenix -d phoenix -tAc \"select seq from tbl_phoenix_release order by seq\""
   exit 0
@@ -181,7 +181,7 @@ if [ -f .env ] && grep -q '^IMAGE_TAG=' .env; then
   run sed -i.bak "s|^IMAGE_TAG=.*|IMAGE_TAG=$TAG|" .env
   run rm -f .env.bak
 else
-  echo "[upgrade] 镜像 tag 本次注入：IMAGE_TAG=$TAG（docker/.env 无该项，不改文件）"
+  echo "[upgrade] 镜像 tag 本次注入：IMAGE_TAG=${TAG}（docker/.env 无该项，不改文件）"
   export IMAGE_TAG="$TAG"
 fi
 

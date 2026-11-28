@@ -55,7 +55,8 @@ public class ReactAgentController {
             var userProfile = UserProfile.builder().sessionId(sessionId).userCode(privilegeUser.getUsername()).userId(userId).email(privilegeUser.getEmail()).email(privilegeUser.getEmail()).name(privilegeUser.getRealName()).build();
             // T-06（react 族接入）：附件装配为异步（阶段1 需调多模态模型），故包一层 flatMapMany；
             // attachmentIds 为空时 prepare 立即返回空上下文、enrich 原样返回 content ⇒ 既有行为逐字节不变（S1'）
-            return attachmentAssembler.prepare(request.getAttachmentIds(), userId).flatMapMany(ctx -> {
+            return attachmentAssembler.prepare(request.getAttachmentIds(), userId, null, request.getContent())
+                .flatMapMany(ctx -> {
             // streamCall 声明 checked Exception；lambda 内无法向外层 try 传播 ⇒ 就地转 Flux.error
             try {
             AgentInfoDto agentInfoDto = AgentInfoDto.builder().sn(request.getAgentSn()).userProfile(userProfile).message(attachmentAssembler.enrich(request.getContent(), ctx)).build();

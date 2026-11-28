@@ -138,6 +138,26 @@ phx_prefetch_images() { # phx_prefetch_images <镜像>... → 全绿返回 0
   [ -n "${PHX_PREFETCH_PLATFORM:-}" ] && plat="--platform $PHX_PREFETCH_PLATFORM"
   for img in "$@"; do
     [ -z "$img" ] && continue
+    if [ "${PHX_PREFETCH_OFFLINE:-0}" = "1" ]; then
+      # 离线模式（2026-11-28 增）：镜像源 /v2/ 探活正常但 blob 传输挂死时，docker pull 会无限等。
+      # 此模式**不联网**：只验「本地存在 + 架构相符 + docker save 可读」；缺本地镜像即失败并说明。
+      if ! docker image inspect "$img" >/dev/null 2>&1; then
+        phx_log ERROR "  PHX_PREFETCH_OFFLINE=1 但本地无镜像: ${img}（该模式不联网拉取）"; bad=1; continue
+      fi
+      if [ -n "${PHX_PREFETCH_PLATFORM:-}" ]; then
+        have="$(docker image inspect "$img" --format '{{.Architecture}}')"
+        want="${PHX_PREFETCH_PLATFORM#linux/}"
+        if [ "$have" != "$want" ]; then
+          phx_log ERROR "  PHX_PREFETCH_OFFLINE=1 架构不符: $img 本地=$have 需=$want"; bad=1; continue
+        fi
+      fi
+      if docker save "$img" >/dev/null 2>>"$PHX_LOG_FILE"; then
+        phx_log INFO "  离线校验通过（本地已存在+save 可读）: $img"
+      else
+        phx_log ERROR "  save 校验失败: $img"; bad=1
+      fi
+      continue
+    fi
     attempt=1
     while [ "$attempt" -le "$max" ]; do
       phx_log INFO "预拉取+校验: ${img}（第 $attempt/$max 次）"

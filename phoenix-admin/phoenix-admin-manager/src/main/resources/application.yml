@@ -73,3 +73,23 @@ phoenix:
       attachment-max-chunks: 20
       # 单批模型调用超时（秒）
       attachment-chunk-timeout-seconds: 180
+      # ===== 分批输出与兜底采样（batch-content-loss T-01 / R-01~R-03、R-08）=====
+      # 累计摘要输出的「软预算」：达到后后续块转轻量档继续覆盖，**不再丢弃剩余块**
+      attachment-batch-budget-chars: 20000
+      # 进入最终模型材料的硬顶（超顶只丢逐字摘录，保要点与标识）
+      attachment-batch-material-max-chars: 60000
+      # 兜底/轻量档的块内均匀采样段数（头/中/尾）
+      attachment-fallback-segments: 3
+      # 每段字符数
+      attachment-fallback-segment-chars: 400
+      # 两级 reduce：每 N 块合并一次（0 = 关闭合并，材料更大但更快）
+      attachment-merge-every-chunks: 5
+      # ===== 表格通道（batch-content-loss T-01 / R-11~R-14）=====
+      # 单表行数护栏（超限转「画像 + 首尾样本」）
+      attachment-table-max-rows: 5000
+      # 单表列数护栏
+      attachment-table-max-cols: 200
+      # 单附件工作表数护栏
+      attachment-table-max-sheets: 20
+      # 超体量时保留的首/尾样本行数（各 N 行）
+      attachment-table-sample-rows: 30
