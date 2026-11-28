@@ -45,17 +45,27 @@ public final class DocumentBatchProcessor {
 	 * @param fallbackSegmentChars 每段字符数（默认 400）
 	 */
 	public record Options(int chunkSize, int overlap, int maxChunks, int budgetChars, int fallbackSegments,
-			int fallbackSegmentChars, int mergeEveryChunks, int retry) {
+			int fallbackSegmentChars, int mergeEveryChunks, int retry, int materialMaxChars) {
+
+		/** 8 参便利构造（T-05 前的调用面）：材料硬顶取默认 {@link #DEFAULT_MATERIAL_MAX_CHARS}。 */
+		public Options(int chunkSize, int overlap, int maxChunks, int budgetChars, int fallbackSegments,
+				int fallbackSegmentChars, int mergeEveryChunks, int retry) {
+			this(chunkSize, overlap, maxChunks, budgetChars, fallbackSegments, fallbackSegmentChars, mergeEveryChunks,
+					retry, DEFAULT_MATERIAL_MAX_CHARS);
+		}
 
 		public static Options defaults() {
 			return new Options(6000, 300, 20, 20000, DEFAULT_FALLBACK_SEGMENTS, DEFAULT_FALLBACK_SEGMENT_CHARS,
-					DEFAULT_MERGE_EVERY_CHUNKS, 1);
+					DEFAULT_MERGE_EVERY_CHUNKS, 1, DEFAULT_MATERIAL_MAX_CHARS);
 		}
 
 	}
 
 	private DocumentBatchProcessor() {
 	}
+
+	/** 材料硬顶默认值（T-05；运行期以配置为准：`attachment-batch-material-max-chars`） */
+	public static final int DEFAULT_MATERIAL_MAX_CHARS = 60000;
 
 	/** 两级 reduce 默认间隔（T-04；运行期以配置为准：`attachment-merge-every-chunks`，0 = 关闭） */
 	public static final int DEFAULT_MERGE_EVERY_CHUNKS = 5;
@@ -82,6 +92,7 @@ public final class DocumentBatchProcessor {
 		int budgetChars = opt.budgetChars();
 		int retry = opt.retry();
 		int mergeEvery = opt.mergeEveryChunks();
+		int materialMaxChars = Math.max(500, opt.materialMaxChars());
 		int fallbackSegments = Math.max(1, opt.fallbackSegments());
 		int fallbackSegmentChars = Math.max(50, opt.fallbackSegmentChars());
 		long t0 = System.currentTimeMillis();
@@ -129,6 +140,9 @@ public final class DocumentBatchProcessor {
 
 		// T-04 / R-03：两级 reduce —— 每 mergeEvery 块合并为一段（0 = 关闭）；合并失败则原样拼接，绝不丢内容
 		List<String> finalParts = mergeGroups(parts, mergeEvery, total, chat, progress);
+		// T-05 / R-03：材料硬顶 —— 超顶时从最旧段起只丢【摘录】，保【要点】【标识】与覆盖计数
+		int[] trimmed = { 0 };
+		finalParts = enforceMaterialCap(finalParts, materialMaxChars, trimmed);
 		String digest = String.join("\n\n", finalParts);
 		int materialChars = digest.length();
 		int coveragePct = pct(processed, total);
@@ -250,6 +264,54 @@ public final class DocumentBatchProcessor {
 		fallback[0]++;
 		log.warn("[doc-batch] 块{}/{} 模型输出不可用，改用确定性兜底（原文摘录+规则扫描）", c.index() + 1, total);
 		return deterministicExtract(c, fallbackSegments, fallbackSegmentChars);
+	}
+
+	/**
+	 * 材料硬顶裁剪（T-05 / R-03）：拼接长度超 {@code cap} 时，从**最旧段**开始逐段删除其【摘录】行，
+	 * 直到回到 cap 内或所有段的摘录都已删除。
+	 *
+	 * <p>为什么只丢【摘录】：【要点】是结论、【标识】是逐字锚点（编号/日期/时限），丢了就无法回答编号类问题；
+	 * 【摘录】是冗余的原文复述，牺牲它对回答能力影响最小。
+	 * <p>**不删整段、不动覆盖计数**：若删完全部摘录仍超 cap（标识+要点本身超限），记 WARN 说明"硬顶未达"
+	 * 并原样返回——保每块覆盖（R-01）优先于精确贴顶；现场处置是调大 material-max-chars 或减小 max-chunks。
+	 * @param trimmedExcerpts 出参：被删除的摘录段数
+	 */
+	static List<String> enforceMaterialCap(List<String> parts, int cap, int[] trimmedExcerpts) {
+		if (parts.isEmpty()) {
+			return parts;
+		}
+		List<String> work = new ArrayList<>(parts);
+		int len = joinedLength(work);
+		if (len <= cap) {
+			return work;
+		}
+		int before = len;
+		for (int i = 0; i < work.size() && len > cap; i++) {
+			String part = work.get(i);
+			int cut = part.indexOf("\n【摘录】");
+			if (cut < 0) {
+				continue; // 该段已无摘录可丢
+			}
+			String kept = part.substring(0, cut);
+			work.set(i, kept);
+			trimmedExcerpts[0]++;
+			len = joinedLength(work);
+		}
+		log.warn("[doc-batch] 材料裁剪 丢弃摘录段={} materialChars={}→{} cap={}", trimmedExcerpts[0], before, len, cap);
+		if (len > cap) {
+			log.warn("[doc-batch] 硬顶未达：删完全部摘录后仍 {} 字 > cap {}（标识+要点本身超限）；"
+					+ "为保每块覆盖未进一步裁剪，建议调大 attachment-batch-material-max-chars 或减小 attachment-max-chunks",
+					len, cap);
+		}
+		return work;
+	}
+
+	private static int joinedLength(List<String> parts) {
+		int n = 0;
+		for (String p : parts) {
+			n += p.length();
+		}
+		return n + Math.max(0, parts.size() - 1) * 2; // join("\n\n")
 	}
 
 	/**

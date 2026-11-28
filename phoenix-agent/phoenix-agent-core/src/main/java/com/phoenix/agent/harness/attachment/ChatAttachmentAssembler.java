@@ -235,7 +235,8 @@ public class ChatAttachmentAssembler {
 			DocumentBatchProcessor.Options opt = new DocumentBatchProcessor.Options(documentExtractor.getChunkSize(),
 					documentExtractor.getChunkOverlap(), documentExtractor.getMaxChunks(),
 					documentExtractor.getBatchBudgetChars(), documentExtractor.getFallbackSegments(),
-					documentExtractor.getFallbackSegmentChars(), documentExtractor.getMergeEveryChunks(), 1);
+					documentExtractor.getFallbackSegmentChars(), documentExtractor.getMergeEveryChunks(), 1,
+					documentExtractor.getMaterialMaxChars());
 			DocumentBatchProcessor.BatchResult r = DocumentBatchProcessor.process(l.docText(), opt, chatFn, (i, n) -> {
 				if (progress != null) {
 					progress.accept("正在处理第 " + i + "/" + n + " 批…");
