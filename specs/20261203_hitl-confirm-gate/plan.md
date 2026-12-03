@@ -4,7 +4,7 @@
 
 ## 0. 坑核对（先于方案）
 
-已核对 `specs/_project/lessons.md` 全部 active 坑（117 条，其中 active 约 90+），相交 12 条：
+已核对 `specs/_project/lessons.md` 全部坑（共 117 条，其中 active 22 条逐条过），相交 12 条：
 
 | 坑 | 相交点 | 本方案如何避开 |
 |---|---|---|
