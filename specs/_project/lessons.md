@@ -1197,3 +1197,17 @@
   ③ 任何包装 `docker pull` 的脚本都应给 pull 加外部时间帽（后台+kill 或 CI timeout），不允许无限等
 - 状态: active
 - 关联: BUG-147（mirrors.list CRLF 致探活全 000）同族——"探测方法本身不可靠"；本次交付链开关见 commit 3be57fee
+## L-118 全局 gitconfig 被第三方安装脚本植入 URL 重写，静默劫持所有 github 流量
+- 分类: 环境 / 供应链
+- 触发场景: 2026-11-22 17:31 某个"开发环境一键安装"脚本（同批还铺了 ~/.local/bin/npm、npm.tgz）新建了 `~/.gitconfig`，
+  内含 `[url "https://ghfast.top/..."].insteadOf=https://github.com/`；用户否认配置过。此后**所有仓库**对 github.com 的
+  git 流量都改道第三方镜像：读免认证照常工作（无感），写操作因 keychain 凭证 host 不匹配而报
+  `could not read Username for 'https://ghfast.top': Device not configured`——push 断了一个多月才被发现
+- 根因: insteadOf 是**全局透明改写**，remote URL 显示正常、报错却指向陌生域名；排查时先怀疑凭证再查规则，绕了远路
+- 防再犯规则: ① push/fetch 报错里的域名与 remote 不一致 ⇒ 第一动作 `git config --list --show-origin | grep insteadof`；
+  ② 运行来路不明的一键安装脚本前先看它对 `~/.gitconfig`/`~/.zshrc`/PATH 的写入清单；
+  ③ 处置模板：备份 → 删 section → `git remote set-url origin https://github.com/<owner>/<repo>.git` 回直连 →
+     直连 Empty reply 属瞬发失败，重试 1~3 次即通（本次实测第 1 次 Empty reply、第 2 轮成功）；
+  ④ 私有库经第三方镜像读会泄漏仓库元数据——发现即删并提醒复查其他机器
+- 状态: active
+- 关联: 2026-12-03 处置记录（~/.gitconfig.bak-20261203 留档；origin 已回直连，main/2.1.2/2.1.3/feature/hitl-confirm-gate 推送复核一致）
