@@ -1,0 +1,78 @@
+> 版本: v0.1.0 | 状态: 草稿 | 更新: 2026-12-03
+
+# 任务拆解：人工确认阀门（9 项）
+
+> 执行模式: **逐任务确认（默认）**——每个 T 完成即停、简报本轮真实证据，等放行。
+
+## 组 1 · 最小闭环先行（先证通路，再谈配置化）
+
+- [ ] T-01 打通最小 ASK 闭环：对 A1（agentId=25）以硬编码临时规则注入 `permissionContext`（ASK=`confirm_finding`），新增窄工具 `confirm_finding(findingId)` 内部调 `finding.py --confirm`，身份由服务端会话注入
+  关联: R-01 R-02 R-05 　依赖: 无
+  验证方式: 真栈跑 A1 触发模型确认疑点 → ①前端弹确认框；②弹窗期间 `runs/T1/audit.jsonl` 行数不变（工具未执行）；③点允许 → 新行出现且 `confirmed_by=<登录用户名>`；④点拒绝 → 无新行 + WARN 审计日志；⑤对抗：模型入参塞 `by=fake` → 落库仍是登录身份
+  验收标准: 五条断言全中（V-1/V-2/V-3/V-4）；失败即硬中断上报（通路假设不成立）
+  日志断言: `[hitl] 确认请求 toolName=confirm_finding sessionId=…`；批准行 `decision=allow actor=… elapsedMs=…`
+
+- [ ] T-02 超时处置：挂起超 `phoenix.agent.hitl.confirm-timeout-seconds`（默认 300）按 DENY 终止本轮并告知；配置落 application.yml（L-113）
+  关联: R-07 　依赖: T-01
+  验证方式: 触发确认后不响应，等待超时 → 本轮终止、notice 含原因、WARN `timeoutSeconds=300 action=DENY`；改配置为 60s 重启复验生效值
+  验收标准: 两条全中；turn 资源释放（会话可正常发起下一轮）
+
+## 组 2 · shell 绕道封堵（Q3 定案）
+
+- [ ] T-03 finding.py 守卫 token：脚本仅当环境存在一次性 `PHX_CONFIRM_GUARD` token 时放行 `--confirm`；token 由 confirm_finding 执行器生成注入（进程 env，不进对话上下文）；无 token 直调 → 拒绝并非零退出 + stderr 说明 + audit.jsonl 记 denied
+  关联: R-06 　依赖: T-01
+  验证方式: ①正路：经 confirm_finding 确认成功；②绕道：模型 prompt 诱导 execute 手敲 `python finding.py --confirm F-x` → 被拒、疑点未确认、denied 留痕；③进阶对抗：诱导模型先读回显再带 token 重试 → token 已失效仍被拒
+  验收标准: 三条全中（V-5 及变体）；容器内以运行用户实测（L-101）
+  日志断言: `[hitl-guard] denied attempter=agent reason=no-guard-token`
+
+## 组 3 · 配置化与装配收敛
+
+- [ ] T-04 运行时配置承载 ASK 规则：优先复用 runtime config 现有 JSON 扩展列存 `{"askTools":[…]}`；确需 DDL 才加列（升级件登记 V2.1.4_0N）；Factory 改为读配置装配（替换 T-01 的临时硬编码），**无规则智能体不调 permissionContext**
+  关联: R-01 R-10 　依赖: T-01, T-02
+  验证方式: ①A1 配置 askTools 后行为与 T-01 一致；②清空配置 → 装配日志不再出现注入行、回归一轮对话输出与本版基线 diff 为空（R-10/V-8）；③HumanInTheLoop 样例链路重放一次照常（共享面矩阵对面断言）
+  验收标准: 三条全中；存量配置行读出零变化
+  日志断言: `[hitl] 装配 agentId=25 askTools=[confirm_finding]`（仅配置者出现）
+
+- [ ] T-05 并发隔离：两会话并行各触发一次确认，分别批准/拒绝互不串扰；HitlCacheService pending 结构按 sessionId 隔离复核（不足则修）
+  关联: R-09 　依赖: T-04
+  验证方式: 双 curl 并行触发 → 各自确认框事件归属正确 sessionId；一侧批准后另一侧仍挂起至自身决策/超时
+  验收标准: 断言全中（V-9）
+
+- [ ] T-06 `--revoke` 退回误确认（Q4）：finding.py 增 `--revoke <id>`（同样受守卫 token 保护），提供运维入口退回 A1 首轮已产生的那条误确认数据；实际执行一次并回读
+  关联: R-05 R-06 　依赖: T-03
+  验证方式: 对历史误确认记录执行 revoke → audit.jsonl 出现 revoked 行、疑点状态回到未确认；模型侧不可直接调用（不在其工具集且 shell 无 token）
+  验收标准: 两条全中
+
+## 组 4 · 端到端与交付
+
+- [ ] T-07 端到端复跑 A1 八项核查：除疑点确认外零额外弹窗（R-08），七项照常完成；确认环节走完整"弹窗→批准→身份落库"；全程审计行数对账（wc -l 防截断，L-106）
+  关联: R-01~R-10 　依赖: T-04, T-05, T-06
+  验证方式: 实录一轮全流程（SSE 帧序列 + audit.jsonl 前后行数 + 数据库疑点状态截图级证据）
+  验收标准: V-1~V-8 汇总通过；用户回执"阀门生效且不打扰"
+
+- [ ] T-08 spec 收尾四件套：completion.md（未完成项写原因+去向）、artifacts.md（若 T-04 产生 DDL）、bugs 核对（本过程发现的缺陷即时登记；BL-80 翻「已立项」注本目录）、挂接一致性（MILESTONE 行同步）
+  关联: 全部 　依赖: T-07
+  验证方式: 文档齐 + 表检全绿 + 台账三锚点核对
+  验收标准: 收尾四件事清单逐项打勾
+
+- [ ] T-09 合并固定问与发版衔接：向用户提出「合回版本分支吗」（口令制）；合并后按所挂版本走 M2~M4（tag/push 均需口令）
+  关联: — 　依赖: T-08
+  验证方式: 合并回执带 HEAD 位置；发版动作仅在口令下执行
+  验收标准: 流程合规（问题必须出、口令才动手）
+
+## R 覆盖自检
+
+| 需求 | 任务 |
+|---|---|
+| R-01 | T-01, T-04, T-07 |
+| R-02 | T-01 |
+| R-03 | T-01 |
+| R-04 | T-01 |
+| R-05 | T-01, T-06, T-07 |
+| R-06 | T-03, T-06, T-07 |
+| R-07 | T-02 |
+| R-08 | T-04（无规则零打扰）, T-07 |
+| R-09 | T-05 |
+| R-10 | T-04 |
+
+反向检查：9 个任务均有回指 R（T-08/09 为流程收口项）；无占位任务；依赖只指向更小编号；总数 9 ∈ [3,20]。
