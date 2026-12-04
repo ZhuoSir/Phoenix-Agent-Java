@@ -26,6 +26,7 @@
 
 ## Implement 进展
 
+- **2026-12-04 T-05 完成**：两会话 pending 并存、批准/拒绝各归其会话（无串扰）；顺带修正 ALLOW 白名单——运行时真实工具名是 `glob_files/list_files/todo_write`（原写 `glob/ls/todo` 无效），且平台工具（task_*/plan_*/agent_*/session_*/memory_*/web_*）也需放开，否则默认 ASK 会打断 agent 自身编排（L-122）
 - **2026-12-04 T-04 完成**：`ask_tools` 列（V2.1.3_01）+ 实体/DTO/VO/Service 透传；Factory 配置驱动装配、删除 T-01 硬编码；artifacts.md 登记升级件；过程坑 L-121（回滚脚本放错目录被当正向件执行）
 - **2026-12-04 T-06 完成**：`finding.py --revoke`（confirmed→draft，同受守卫 token，必带 `--by`），补齐「退回误确认」运维入口；合成样本实测 4 条断言全过
 - **2026-12-04 T-03 完成**：`finding.py` 增 `PHX_CONFIRM_GUARD` 守卫（无 token 即 exit=3 并留痕），`ConfirmFindingTool` 每次调用注入随机 UUID；人设/技能不含变量名（SQL 复核）。**残余风险**：同 uid 可自造 token，根治需 BL-32

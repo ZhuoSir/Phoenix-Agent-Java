@@ -1235,3 +1235,11 @@
 - 根因: 回滚件的**位置**是约定（`sql/rollback/`），不是文件名后缀能区分的
 - 防再犯规则: **回滚脚本一律放 `releases/vX.Y.Z/sql/rollback/`**；加件后先跑 `ls releases/vX.Y.Z/sql/*.sql` 确认顶层只剩正向件，再看 `tbl_phoenix_release` 的最新 seq 是否是预期件
 - 关联: specs/20261203_hitl-confirm-gate T-04 / V2.1.3_01
+
+## L-122 权限白名单必须用「运行时真实工具名」，否则默认 ASK 会打断 agent 自身编排
+- 分类: 框架能力
+- 触发场景: 按直觉写 ALLOW 白名单（`glob`/`grep`/`ls`/`todo`），实际注册名却是 `glob_files`/`grep_files`/`list_files`/`todo_write`
+- 坑: 名字对不上 ⇒ 规则不命中 ⇒ 回落到默认 **ASK**：连 `task_list`、`session_list`、`memory_search` 这类 agent 自己用的平台工具都开始弹确认，表现为"莫名其妙老是弹窗"
+- 根因: 白名单是**按名字精确匹配**，写错一个字母等于没写；而默认决策是 ASK 不是 ALLOW
+- 防再犯规则: 先取运行时真名再写白名单——`docker logs ... | grep -oE "Registered tool '[a-z_]+'" | sort -u`；新增工具后同样要补；验证用"跑一条普通任务，断言零弹窗"
+- 关联: specs/20261203_hitl-confirm-gate T-05 / R-08

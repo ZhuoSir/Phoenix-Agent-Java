@@ -104,7 +104,16 @@ public class HarnessAgentFactory {
      * 不显式放开的话核查流程会被弹窗淹没。**只放开只读/常规执行，确认类动作不在其中。**
      */
     private static final String[] HITL_ALLOW_TOOLS = { "execute", "read_file", "write_file", "edit_file",
-            "glob", "grep", "ls", "todo", "knowledge_retrieval", "load_skill", "skill_manage" };
+            "glob_files", "grep_files", "list_files", "todo_write", "knowledge_retrieval",
+            // 技能
+            "load_skill_through_path", "skill_manage",
+            // 平台任务/编排（否则默认 ASK 会打断 agent 自己的待办与子任务管理）
+            "task_list", "task_output", "task_cancel", "wait_async_results", "plan_enter", "plan_exit", "plan_write",
+            "agent_list", "agent_send", "agent_spawn", "session_list", "session_history", "session_search",
+            // 记忆
+            "memory_get", "memory_save", "memory_search",
+            // 只读外网
+            "web_fetch", "web_search" };
 
     private final PostgresSkillRepository postgresSkillRepository;
 

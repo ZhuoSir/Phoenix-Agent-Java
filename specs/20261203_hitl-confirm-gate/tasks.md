@@ -40,9 +40,10 @@
   验收标准: 三条全中；存量配置行读出零变化
   日志断言: `[hitl] 装配 agentId=25 askTools=[confirm_finding]`（仅配置者出现）
 
-- [ ] T-05 并发隔离：两会话并行各触发一次确认，分别批准/拒绝互不串扰；HitlCacheService pending 结构按 sessionId 隔离复核（不足则修）
+- [x] T-05 并发隔离：两会话并行各触发一次确认，分别批准/拒绝互不串扰；HitlCacheService pending 结构按 sessionId 隔离复核（不足则修）
   关联: R-09 　依赖: T-04
   验证方式: 双 curl 并行触发 → 各自确认框事件归属正确 sessionId；一侧批准后另一侧仍挂起至自身决策/超时
+  完成记录(2026-12-04): 两会话先后挂起（A@10s / B@8s，两个 pending 并存）→ 拒绝 B 仅产生 `确认被拒 session=t05b2`，A 不受影响；批准 A 仅产生 `计划已批准 session=t05a2` 并继续自身流程。隔离由 Redis key `...:session:{sessionId}:pending_confirm` 保证。附：本任务顺带修出 ALLOW 白名单缺平台工具的问题（task_list 等被默认 ASK，见 L-122）
   验收标准: 断言全中（V-8）
 
 - [x] T-06 `--revoke` 退回误确认（Q4）：finding.py 增 `--revoke <id>`（同样受守卫 token 保护），提供运维入口退回 A1 首轮已产生的那条误确认数据；实际执行一次并回读
