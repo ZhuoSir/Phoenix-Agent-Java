@@ -11,7 +11,13 @@
 - **四项裁决落盘**：Q1 挂 v2.1.4（先冻结 v2.1.3）／Q2 DENY·300s 可配／Q3 脚本守卫 token／Q4 本期做 `--revoke`
 - mdtable_check 全绿（1 文件）
 
+### 确认② plan v1.0.0（陈卓，2026-12-04）
+
+- **修正三处**：① 全文 `V-9` → **V-8**（requirements 只定义到 V-8）；② 共享面矩阵"agent 26"→ **agent 24（制度专家）**（库中无 26）；③ 坑核对口径 117/22 → **118/23**，并补 **L-118**（安装链 git URL 劫持）核对行=无相交
+- 方案要点定稿：运行时配置 `askTools` 白名单驱动装配；窄工具 `confirm_finding(findingId)` 为唯一合法通道、身份服务端注入；shell 绕道由 `finding.py` 的 `PHX_CONFIRM_GUARD` 一次性 token 封堵（不依赖 matchRule 命令级匹配）
+- mdtable_check 全绿
+
 ### 待办
 - [x] 确认①（requirements v1.0.0 · 陈卓 · 2026-12-04）
-- [ ] 确认②（plan，重点核 Q3 封堵机制选型）
+- [x] 确认②（plan v1.0.0 · 陈卓 · 2026-12-04）
 - [ ] 确认③（tasks）

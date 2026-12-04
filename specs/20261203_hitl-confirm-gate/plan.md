@@ -1,10 +1,10 @@
-> 版本: v0.1.0 | 状态: 草稿 | 更新: 2026-12-03
+> 版本: v1.0.0 | 状态: 已确认 | 更新: 2026-12-04 | 确认人: 陈卓 | 确认日期: 2026-12-04
 
 # 技术方案：人工确认阀门接线
 
 ## 0. 坑核对（先于方案）
 
-已核对 `specs/_project/lessons.md` 全部坑（共 117 条，其中 active 22 条逐条过），相交 12 条：
+已核对 `specs/_project/lessons.md` 全部坑（共 **118** 条，其中 **active 23** 条逐条过），相交 12 条，另 1 条核对后无相交（L-118，见下表末行）：
 
 | 坑 | 相交点 | 本方案如何避开 |
 |---|---|---|
@@ -14,12 +14,13 @@
 | **L-109** 语义回读验证 | R-05 身份注入 | 用模型伪造 `by=` 的对抗用例实测落库值，不靠读代码 |
 | **L-110/L-115** 构建≠可用、验收打可见结果 | 端到端 | V-1~V-8 全部真栈（A1 实跑八项核查），禁只跑单测 |
 | **L-104** replace 断言命中数 | 改 Factory/配置表 | 编辑带 assert count==1，改后回读 |
-| **L-102** 环境三对齐独立用例 | 并发场景 V-9 | 每用例独立 sessionId，禁复用挂起态 |
+| **L-102** 环境三对齐独立用例 | 并发场景 V-8（两会话并行） | 每用例独立 sessionId，禁复用挂起态 |
 | **L-113** 业务参数进 yml | 超时时长/默认策略 | `phoenix.agent.hitl.confirm-timeout-seconds`、`confirm-on-timeout=DENY` 落 application.yml |
 | **L-106** 取证不截断 | 审计日志断言 | grep 前先 wc -l；audit.jsonl 用行数对账 |
 | **L-63** 服务端定判别列 | confirmed_by 来源 | 一律服务端会话身份，模型入参忽略——判别列不接受客户端值 |
 | **L-101** 容器内产物可读 | finding.py 若在镜像里改权限 | T-xx 涉 shell 封堵时在容器内实测执行用户视角 |
 | **L-117** 探活≠传输 | 本期不出包则不涉及 | 交付动作留发版轮，届时按源可用性决策 |
+| **L-118** 第三方安装脚本改写 git URL | 本期不引第三方脚本 | 无相交：本方案只新增仓库内 Java 工具与 finding.py 守卫，不执行外部安装脚本 |
 
 ## 1. 方案概述
 
@@ -55,9 +56,9 @@ HarnessAgentFactory.build()
 
 | 对象 | 既有身份 | 变更后预期 | 对面断言 |
 |---|---|---|---|
-| `HarnessAgent.builder()` 装配点 | ① 动态工厂 HarnessAgentFactory（本次改） ② 硬编码 HumanInTheLoop（自带 perms，不改） | ① 按配置注入；② 逐字节不变 | agent 26（未配置）回归一轮对话无差异（V-8）；HumanInTheLoop 样例链路照常 confirm 一次 |
+| `HarnessAgent.builder()` 装配点 | ① 动态工厂 HarnessAgentFactory（本次改） ② 硬编码 HumanInTheLoop（自带 perms，不改） | ① 按配置注入；② 逐字节不变 | agent 24（制度专家，未配置）回归一轮对话无差异（V-8）；HumanInTheLoop 样例链路照常 confirm 一次 |
 | `POST /api/admin/harness/confirm` | ① HITL 样例在用 ② 新阀门复用 | 协议不变 | 样例链路重放一次通过 |
-| `HitlCacheService` pending 结构 | ① 单会话样例 ② 未来多会话并发 | 兼容扩展 | V-9 两会话并行互不误唤醒 |
+| `HitlCacheService` pending 结构 | ① 单会话样例 ② 未来多会话并发 | 兼容扩展 | V-8 两会话并行互不误唤醒 |
 | `tbl_data_agent_runtime_config` | ① maxIterations 等既有键 ② 新增 hitl 键 | 缺省=无规则 | 存量行读出行为与本版一致 |
 | `finding.py --confirm` | ① 模型 shell 直调（现状，祸源） ② 窄工具受控调用 | ① 被守卫拒 ② 正常 | V-5 绕道失败；V-2 正路成功 |
 | 分批/技能/SSE 帧序 | 既有三链路 | 不触碰 | 既有 notice 帧测试不回归 |
@@ -88,6 +89,6 @@ HarnessAgentFactory.build()
 | 风险 | 规避 |
 |---|---|
 | 守卫 token 泄漏进模型可见上下文（模型抄 token 走 shell） | token 一次性 + 短时效 + 注入路径为进程 env 而非对话文本；V-5 专测"抄 token 再绕"变体 |
-| 挂起会话占用 turn 资源导致堆积 | 超时即 DENY 释放（R-07）；压测两并发即可（V-9） |
+| 挂起会话占用 turn 资源导致堆积 | 超时即 DENY 释放（R-07）；压测两并发即可（V-8） |
 | 前端确认框通路对"库配置智能体"从未真实走过 | T-02 第一步就是打通最小闭环再谈规则配置化（失败即硬中断上报） |
 | runtime config 加列涉及 schema | 优先复用现有 JSON 扩展列；确需 DDL 则升级件走 V2.1.4_0N 编号（M3 汇总） |

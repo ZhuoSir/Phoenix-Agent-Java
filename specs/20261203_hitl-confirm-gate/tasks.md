@@ -1,15 +1,19 @@
-> 版本: v0.1.0 | 状态: 草稿 | 更新: 2026-12-03
+> 版本: v0.2.0 | 状态: 草稿 | 更新: 2026-12-04
 
 # 任务拆解：人工确认阀门（9 项）
 
 > 执行模式: **逐任务确认（默认）**——每个 T 完成即停、简报本轮真实证据，等放行。
+>
+> **开工前置（Q1 裁决的落地顺序）**：本 spec 挂 v2.1.4，而 v2.1.3 仍在途未冻结。开工前须按序完成：
+> ① 用户口令「冻结 v2.1.3」→ 发版；② 自 main 建裸号分支 `2.1.4` + `releases/v2.1.4/MILESTONE.md`（并在其需求表挂本 spec）；
+> ③ 自 `2.1.4` 切施工分支 `feature/hitl-confirm-gate`（远端同名分支现基于 2.1.3，需重切）。三步未完成前 T-01 不得开工。
 
 ## 组 1 · 最小闭环先行（先证通路，再谈配置化）
 
 - [ ] T-01 打通最小 ASK 闭环：对 A1（agentId=25）以硬编码临时规则注入 `permissionContext`（ASK=`confirm_finding`），新增窄工具 `confirm_finding(findingId)` 内部调 `finding.py --confirm`，身份由服务端会话注入
-  关联: R-01 R-02 R-05 　依赖: 无
+  关联: R-01 R-02 R-03 R-04 R-05 　依赖: 无
   验证方式: 真栈跑 A1 触发模型确认疑点 → ①前端弹确认框；②弹窗期间 `runs/T1/audit.jsonl` 行数不变（工具未执行）；③点允许 → 新行出现且 `confirmed_by=<登录用户名>`；④点拒绝 → 无新行 + WARN 审计日志；⑤对抗：模型入参塞 `by=fake` → 落库仍是登录身份
-  验收标准: 五条断言全中（V-1/V-2/V-3/V-4）；失败即硬中断上报（通路假设不成立）
+  验收标准: 五条断言全中（V-1/V-2/V-3/V-4），**外加共享面对面断言**：⑥ HumanInTheLoop 样例链路重放一次照常（矩阵身份②·confirm 端点①），⑦ agent 24（制度专家）一轮对话无差异（矩阵身份①未配置侧）；失败即硬中断上报（通路假设不成立）
   日志断言: `[hitl] 确认请求 toolName=confirm_finding sessionId=…`；批准行 `decision=allow actor=… elapsedMs=…`
 
 - [ ] T-02 超时处置：挂起超 `phoenix.agent.hitl.confirm-timeout-seconds`（默认 300）按 DENY 终止本轮并告知；配置落 application.yml（L-113）
@@ -36,7 +40,7 @@
 - [ ] T-05 并发隔离：两会话并行各触发一次确认，分别批准/拒绝互不串扰；HitlCacheService pending 结构按 sessionId 隔离复核（不足则修）
   关联: R-09 　依赖: T-04
   验证方式: 双 curl 并行触发 → 各自确认框事件归属正确 sessionId；一侧批准后另一侧仍挂起至自身决策/超时
-  验收标准: 断言全中（V-9）
+  验收标准: 断言全中（V-8）
 
 - [ ] T-06 `--revoke` 退回误确认（Q4）：finding.py 增 `--revoke <id>`（同样受守卫 token 保护），提供运维入口退回 A1 首轮已产生的那条误确认数据；实际执行一次并回读
   关联: R-05 R-06 　依赖: T-03
