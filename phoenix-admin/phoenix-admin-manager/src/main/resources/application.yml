@@ -58,6 +58,10 @@ phoenix:
       # 品牌图上传大小上限（字节，默认 2MB）
       asset-max-bytes: 2097152
   agent:
+    # ===== hitl-confirm-gate T-02（R-07）：确认挂起超时 =====
+    # 超时后按 DENY 终止本轮并告知（宁停勿错）。环境变量可覆盖：PHOENIX_AGENT_HITL_CONFIRMTIMEOUTSECONDS
+    hitl:
+      confirm-timeout-seconds: 300
     chat:
       # 单次上传附件数量上限（chat-runtime-hardening T-01；2026-10-25 用户：做成系统配置，默认 50）
       attachment-max-count: 50

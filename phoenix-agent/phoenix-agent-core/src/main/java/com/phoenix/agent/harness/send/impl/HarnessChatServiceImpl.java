@@ -53,6 +53,7 @@ public class HarnessChatServiceImpl implements HarnessChatService {
     private final HarnessStaticLoader harnessStaticLoader;
     private final HarnessAgentRegistry harnessAgentRegistry;
     private final HitlCacheService hitlCacheService;
+    private final com.phoenix.agent.harness.service.impl.HitlConfirmTimeoutScheduler hitlConfirmTimeoutScheduler;
     private final SkillExplicitInjectionService skillExplicitInjectionService;
     private final com.phoenix.agent.harness.mcp.McpMountService mcpMountService;
     private final com.phoenix.agent.service.FrontMcpAccessService frontMcpAccessService;
@@ -444,6 +445,8 @@ public class HarnessChatServiceImpl implements HarnessChatService {
         // 1. 确认事件优先处理（可能同时是 AGENT_END，必须放在前面）
         if (event instanceof RequireUserConfirmEvent confirmEvent) {
             hitlCacheService.savePendingConfirm(sessionId, confirmEvent);
+            // T-02/R-07：挂起即排超时处置（默认 300s 后按 DENY 终止并告知），防会话永久卡在 TOOL 阶段
+            hitlConfirmTimeoutScheduler.schedule(sessionId);
             return NodeOutput.of("harness_agent", "harness", new OverAllState(data), null);
         }
         // 2. 文本增量事件

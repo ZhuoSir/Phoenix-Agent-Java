@@ -26,6 +26,7 @@
 
 ## Implement 进展
 
+- **2026-12-04 T-02 完成**：`HitlConfirmTimeoutScheduler`（超时 DENY + 终止本轮 + 告知）+ `TurnManager.cancel(sessionId, notice)`；配置 `phoenix.agent.hitl.confirm-timeout-seconds: 300`（compose 透传 `PHOENIX_AGENT_HITL_CONFIRMTIMEOUTSECONDS`）
 - **2026-12-04 T-01 完成**：`ConfirmFindingTool`（继承 ToolBase）+ Contributor + Factory 注入 permissionContext（ASK=confirm_finding，ALLOW=常规工具白名单）；`HarnessChatServiceImpl` 补拒绝 WARN 审计（R-03）
 
 ### 待办

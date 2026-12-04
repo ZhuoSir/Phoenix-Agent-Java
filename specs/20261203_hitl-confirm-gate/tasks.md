@@ -15,9 +15,10 @@
   验收标准: 五条断言全中（V-1/V-2/V-3/V-4），**外加共享面对面断言**：⑥ HumanInTheLoop 样例链路重放一次照常（矩阵身份②·confirm 端点①），⑦ agent 24（制度专家）一轮对话无差异（矩阵身份①未配置侧）；失败即硬中断上报（通路假设不成立）
   日志断言: `[hitl] 确认请求 toolName=confirm_finding sessionId=…`；批准行 `decision=allow actor=… elapsedMs=…`
 
-- [ ] T-02 超时处置：挂起超 `phoenix.agent.hitl.confirm-timeout-seconds`（默认 300）按 DENY 终止本轮并告知；配置落 application.yml（L-113）
+- [x] T-02 超时处置：挂起超 `phoenix.agent.hitl.confirm-timeout-seconds`（默认 300）按 DENY 终止本轮并告知；配置落 application.yml（L-113）
   关联: R-07 　依赖: T-01
   验证方式: 触发确认后不响应，等待超时 → 本轮终止、notice 含原因、WARN `timeoutSeconds=300 action=DENY`；改配置为 60s 重启复验生效值
+  完成记录(2026-12-04): HitlConfirmTimeoutScheduler（单线程具名守护池，按会话去重）+ TurnManager.cancel(sessionId, notice) 重载；配置 phoenix.agent.hitl.confirm-timeout-seconds 默认 300，compose 透传。实测（临时置 30s）：WARN `[hitl] 确认超时 session=t02-timeout, timeoutSeconds=30, action=DENY`；SSE 终态 status=cancelled 且 notice=「⏱ 确认超时（30 秒未响应），本轮已按默认策略 DENY 终止」
   验收标准: 两条全中；turn 资源释放（会话可正常发起下一轮）
 
 ## 组 2 · shell 绕道封堵（Q3 定案）
