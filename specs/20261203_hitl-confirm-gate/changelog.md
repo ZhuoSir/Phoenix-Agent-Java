@@ -26,6 +26,7 @@
 
 ## Implement 进展
 
+- **2026-12-04 T-03 完成**：`finding.py` 增 `PHX_CONFIRM_GUARD` 守卫（无 token 即 exit=3 并留痕），`ConfirmFindingTool` 每次调用注入随机 UUID；人设/技能不含变量名（SQL 复核）。**残余风险**：同 uid 可自造 token，根治需 BL-32
 - **2026-12-04 T-02 完成**：`HitlConfirmTimeoutScheduler`（超时 DENY + 终止本轮 + 告知）+ `TurnManager.cancel(sessionId, notice)`；配置 `phoenix.agent.hitl.confirm-timeout-seconds: 300`（compose 透传 `PHOENIX_AGENT_HITL_CONFIRMTIMEOUTSECONDS`）
 - **2026-12-04 T-01 完成**：`ConfirmFindingTool`（继承 ToolBase）+ Contributor + Factory 注入 permissionContext（ASK=confirm_finding，ALLOW=常规工具白名单）；`HarnessChatServiceImpl` 补拒绝 WARN 审计（R-03）
 

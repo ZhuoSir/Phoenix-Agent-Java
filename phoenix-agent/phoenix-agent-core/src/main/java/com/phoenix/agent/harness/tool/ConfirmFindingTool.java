@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -38,6 +39,9 @@ public class ConfirmFindingTool extends ToolBase {
 
     /** 工具名（ASK 规则按此名精确命中）。 */
     public static final String TOOL_NAME = "confirm_finding";
+
+    /** 守卫 token 的环境变量名（与 finding.py 的 GUARD_ENV 必须一致）。 */
+    private static final String GUARD_ENV = "PHX_CONFIRM_GUARD";
 
     /** 审计根目录（容器内镜像路径；可用 AUDIT_ROOT 覆盖，仅用于本地/测试）。 */
     private static final String AUDIT_ROOT_ENV = "AUDIT_ROOT";
@@ -117,6 +121,9 @@ public class ConfirmFindingTool extends ToolBase {
         try {
             ProcessBuilder pb = new ProcessBuilder("python3", script.toString(), "--task", taskId, "--confirm",
                     findingId, "--by", operator);
+            // R-06/T-03：注入一次性守卫 token（随机、只存在于该子进程 env）。
+            // finding.py 没有它就直接拒绝 —— 堵住"模型绕开本工具、用 shell 手敲 --confirm"的路径。
+            pb.environment().put(GUARD_ENV, UUID.randomUUID().toString());
             pb.directory(root.toFile());
             pb.redirectErrorStream(true);
             Process process = pb.start();
