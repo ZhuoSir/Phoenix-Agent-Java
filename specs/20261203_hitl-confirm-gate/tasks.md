@@ -33,9 +33,10 @@
 
 ## 组 3 · 配置化与装配收敛
 
-- [ ] T-04 运行时配置承载 ASK 规则：优先复用 runtime config 现有 JSON 扩展列存 `{"askTools":[…]}`；确需 DDL 才加列（升级件登记 V2.1.4_0N）；Factory 改为读配置装配（替换 T-01 的临时硬编码），**无规则智能体不调 permissionContext**
+- [x] T-04 运行时配置承载 ASK 规则：优先复用 runtime config 现有 JSON 扩展列存 `{"askTools":[…]}`；确需 DDL 才加列（升级件登记 V2.1.4_0N）；Factory 改为读配置装配（替换 T-01 的临时硬编码），**无规则智能体不调 permissionContext**
   关联: R-01 R-10 　依赖: T-01, T-02
   验证方式: ①A1 配置 askTools 后行为与 T-01 一致；②清空配置 → 装配日志不再出现注入行、回归一轮对话输出与本版基线 diff 为空（R-10/V-8）；③HumanInTheLoop 样例链路重放一次照常（共享面矩阵对面断言）
+  完成记录(2026-12-04): 加列 ask_tools(varchar 500, 默认'') + 实体/DTO/VO/Service 透传；Factory 改读配置并删除 HITL_PHASE1_AGENT_ID 硬编码。实测：配 confirm_finding → 装配日志 askTools=[confirm_finding]、调工具仍弹卡且不执行；清空 → 无装配日志、调工具直接执行、chat 正常结束零弹窗（R-10）。⚠过程坑：回滚脚本误放 sql 根目录被迁移器执行，见 L-121
   验收标准: 三条全中；存量配置行读出零变化
   日志断言: `[hitl] 装配 agentId=25 askTools=[confirm_finding]`（仅配置者出现）
 

@@ -41,6 +41,9 @@ public class AgentRuntimeConfigDTO implements Serializable {
     /** 文件系统策略，见 FilesystemPolicyEnm（local/remote） */
     private String filesystemPolicy;
 
+    /** 需人工确认（ASK）的工具名，逗号分隔；空=不启用阀门。 */
+    private String askTools;
+
     /** 工具迭代上限（1~100；不传=维持现状） */
     private Integer maxIterations;
 

@@ -100,12 +100,6 @@ public class HarnessAgentFactory {
     private final HarnessModelRegistry harnessModelRegistry;
 
     /**
-     * hitl-confirm-gate T-01 临时硬编码：首个接入确认阀门的智能体（审计核查 A1）。
-     * <p>T-04 会把「谁开阀门」改为运行时配置 askTools 白名单后删除本常量。
-     */
-    private static final Long HITL_PHASE1_AGENT_ID = 25L;
-
-    /**
      * 常规工具白名单（R-08 零打扰）：PermissionEngine 对无规则工具默认 ASK，
      * 不显式放开的话核查流程会被弹窗淹没。**只放开只读/常规执行，确认类动作不在其中。**
      */
@@ -203,24 +197,33 @@ public class HarnessAgentFactory {
             .compaction(compactionFor(config))
             .toolResultEviction(toolResultEvictionFor(config));
 
-        // ===== hitl-confirm-gate T-01：首个接入对象的确认阀门（临时硬编码，T-04 改为配置驱动）=====
-        // 只对审计核查智能体（agentId=25）注入 ASK 规则；其余智能体完全不调 permissionContext，
-        // 保证 R-10「未配置者行为字节级不变」——宁可少开，不可默认开。
-        if (HITL_PHASE1_AGENT_ID.equals(agent.getId())) {
+        // ===== hitl-confirm-gate T-04：人工确认阀门（配置驱动，替代 T-01 的硬编码）=====
+        // askTools 为空 ⇒ 完全不调 permissionContext，保证未配置智能体行为字节级不变（R-10）。
+        String askToolsRaw = config.getAskTools();
+        if (StringUtils.hasText(askToolsRaw)) {
             PermissionContextState.Builder permsBuilder = PermissionContextState.builder()
                 .mode(PermissionMode.DEFAULT);
-            // R-08 零打扰：PermissionEngine 对「无规则命中」的默认决策是 ASK，实测（2026-12-04）
-            // 只加一条 confirm_finding 的 ASK 后，连 execute/read_file 都开始弹确认，核查流程被弹窗淹没。
-            // 故必须**显式**放开常规工具，只把确认动作留给 ASK。
+            // R-08 零打扰：PermissionEngine 对「无规则命中」的默认决策就是 ASK（实测 2026-12-04：
+            // 只加一条 ASK 后连 execute/read_file 都开始弹确认），故必须显式放开常规工具。
             for (String safeTool : HITL_ALLOW_TOOLS) {
                 permsBuilder.addAllowRule(safeTool,
                         new PermissionRule(safeTool, null, PermissionBehavior.ALLOW, "userSettings"));
             }
-            permsBuilder.addAskRule(ConfirmFindingTool.TOOL_NAME, new PermissionRule(ConfirmFindingTool.TOOL_NAME,
-                    null, PermissionBehavior.ASK, "userSettings"));
-            builder.permissionContext(permsBuilder.build());
-            log.info("[hitl] 装配确认阀门 agentId={} askTools=[{}] allowTools={}", agent.getId(),
-                    ConfirmFindingTool.TOOL_NAME, Arrays.toString(HITL_ALLOW_TOOLS));
+            List<String> askTools = new ArrayList<>();
+            for (String raw : askToolsRaw.split(",")) {
+                String tool = raw == null ? "" : raw.trim();
+                if (tool.isEmpty()) {
+                    continue;
+                }
+                askTools.add(tool);
+                permsBuilder.addAskRule(tool,
+                        new PermissionRule(tool, null, PermissionBehavior.ASK, "userSettings"));
+            }
+            if (!askTools.isEmpty()) {
+                builder.permissionContext(permsBuilder.build());
+                log.info("[hitl] 装配确认阀门 agentId={} askTools={} allowTools={}", agent.getId(), askTools,
+                        Arrays.toString(HITL_ALLOW_TOOLS));
+            }
         }
 
         if (FilesystemPolicyEnm.REMOTE.getCode().equals(config.getFilesystemPolicy())) {

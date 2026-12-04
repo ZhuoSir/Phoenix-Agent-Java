@@ -1227,3 +1227,11 @@
 - 根因: 默认决策不是 ALLOW 而是 ASK（fail-safe 设计），开了阀门就要显式放开常规工具
 - 防再犯规则: **启用 permissionContext 时必须同时给出 ALLOW 白名单**（execute/read_file/write_file/glob/grep/ls/todo/knowledge_retrieval 等），ASK 只留给确认类动作；验证用"跑一条普通 shell 命令，断言零弹窗且正常结束"
 - 关联: specs/20261203_hitl-confirm-gate T-01 / R-08
+
+## L-121 升级件的回滚脚本放错目录，会被迁移器当成正向件执行
+- 分类: 交付链
+- 触发场景: 在 `releases/vX.Y.Z/sql/` 下同时放 `V2.1.3_01__xxx_ddl.sql` 和 `V2.1.3_01__xxx_ddl_rollback.sql`
+- 坑: `docker/init/migrate.sh` 的循环是 `for f in "$vdir"/V*.sql`——**同目录下所有 V 开头文件都按字典序执行**，`..._rollback.sql` 排在正向件之后 ⇒ 建完列立刻被删。表现为"我明明加了列，应用却报 column does not exist"，迁移台账里还多出一条 rollback 记录
+- 根因: 回滚件的**位置**是约定（`sql/rollback/`），不是文件名后缀能区分的
+- 防再犯规则: **回滚脚本一律放 `releases/vX.Y.Z/sql/rollback/`**；加件后先跑 `ls releases/vX.Y.Z/sql/*.sql` 确认顶层只剩正向件，再看 `tbl_phoenix_release` 的最新 seq 是否是预期件
+- 关联: specs/20261203_hitl-confirm-gate T-04 / V2.1.3_01
