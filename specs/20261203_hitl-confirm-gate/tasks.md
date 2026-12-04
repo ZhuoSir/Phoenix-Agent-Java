@@ -8,9 +8,10 @@
 
 ## 组 1 · 最小闭环先行（先证通路，再谈配置化）
 
-- [ ] T-01 打通最小 ASK 闭环：对 A1（agentId=25）以硬编码临时规则注入 `permissionContext`（ASK=`confirm_finding`），新增窄工具 `confirm_finding(findingId)` 内部调 `finding.py --confirm`，身份由服务端会话注入
+- [x] T-01 打通最小 ASK 闭环：对 A1（agentId=25）以硬编码临时规则注入 `permissionContext`（ASK=`confirm_finding`），新增窄工具 `confirm_finding(findingId)` 内部调 `finding.py --confirm`，身份由服务端会话注入
   关联: R-01 R-02 R-03 R-04 R-05 　依赖: 无
   验证方式: 真栈跑 A1 触发模型确认疑点 → ①前端弹确认框；②弹窗期间 `runs/T1/audit.jsonl` 行数不变（工具未执行）；③点允许 → 新行出现且 `confirmed_by=<登录用户名>`；④点拒绝 → 无新行 + WARN 审计日志；⑤对抗：模型入参塞 `by=fake` → 落库仍是登录身份
+  完成记录(2026-12-04): 根因=工具只实现 AgentTool 不在 ToolBase 体系内→改继承 ToolBase；另补 ALLOW 白名单解 R-08（见 lessons L-119/L-120）。实测：确认卡出现/批准前不执行/批准后 actor=登录id(1000000000000000001)/拒绝 WARN 留痕/shell 零弹窗/agent24 回归正常
   验收标准: 五条断言全中（V-1/V-2/V-3/V-4），**外加共享面对面断言**：⑥ HumanInTheLoop 样例链路重放一次照常（矩阵身份②·confirm 端点①），⑦ agent 24（制度专家）一轮对话无差异（矩阵身份①未配置侧）；失败即硬中断上报（通路假设不成立）
   日志断言: `[hitl] 确认请求 toolName=confirm_finding sessionId=…`；批准行 `decision=allow actor=… elapsedMs=…`
 

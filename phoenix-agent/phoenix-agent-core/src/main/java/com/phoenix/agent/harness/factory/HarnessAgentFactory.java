@@ -15,8 +15,13 @@ import com.phoenix.agent.service.AgentRuntimeConfigService;
 import com.phoenix.agent.service.harness.HarnessModelRegistry;
 import com.phoenix.agent.util.WorkspacePaths;
 import com.phoenix.data.entity.Agent;
+import io.agentscope.core.permission.PermissionBehavior;
+import io.agentscope.core.permission.PermissionContextState;
+import io.agentscope.core.permission.PermissionMode;
+import io.agentscope.core.permission.PermissionRule;
 import io.agentscope.core.skill.repository.postgresql.PostgresSkillRepository;
 import io.agentscope.core.tool.Toolkit;
+import com.phoenix.agent.harness.tool.ConfirmFindingTool;
 import io.agentscope.core.tool.builtin.TodoTools;
 import io.agentscope.core.model.ChatModelBase;
 import io.agentscope.extensions.postgresql.state.PostgresAgentStateStore;
@@ -38,6 +43,7 @@ import org.springframework.util.StringUtils;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -92,6 +98,19 @@ public class HarnessAgentFactory {
     private final AgentRuntimeConfigService agentRuntimeConfigService;
 
     private final HarnessModelRegistry harnessModelRegistry;
+
+    /**
+     * hitl-confirm-gate T-01 临时硬编码：首个接入确认阀门的智能体（审计核查 A1）。
+     * <p>T-04 会把「谁开阀门」改为运行时配置 askTools 白名单后删除本常量。
+     */
+    private static final Long HITL_PHASE1_AGENT_ID = 25L;
+
+    /**
+     * 常规工具白名单（R-08 零打扰）：PermissionEngine 对无规则工具默认 ASK，
+     * 不显式放开的话核查流程会被弹窗淹没。**只放开只读/常规执行，确认类动作不在其中。**
+     */
+    private static final String[] HITL_ALLOW_TOOLS = { "execute", "read_file", "write_file", "edit_file",
+            "glob", "grep", "ls", "todo", "knowledge_retrieval", "load_skill", "skill_manage" };
 
     private final PostgresSkillRepository postgresSkillRepository;
 
@@ -183,6 +202,26 @@ public class HarnessAgentFactory {
                 new KnowledgeGuidanceMiddleware()))
             .compaction(compactionFor(config))
             .toolResultEviction(toolResultEvictionFor(config));
+
+        // ===== hitl-confirm-gate T-01：首个接入对象的确认阀门（临时硬编码，T-04 改为配置驱动）=====
+        // 只对审计核查智能体（agentId=25）注入 ASK 规则；其余智能体完全不调 permissionContext，
+        // 保证 R-10「未配置者行为字节级不变」——宁可少开，不可默认开。
+        if (HITL_PHASE1_AGENT_ID.equals(agent.getId())) {
+            PermissionContextState.Builder permsBuilder = PermissionContextState.builder()
+                .mode(PermissionMode.DEFAULT);
+            // R-08 零打扰：PermissionEngine 对「无规则命中」的默认决策是 ASK，实测（2026-12-04）
+            // 只加一条 confirm_finding 的 ASK 后，连 execute/read_file 都开始弹确认，核查流程被弹窗淹没。
+            // 故必须**显式**放开常规工具，只把确认动作留给 ASK。
+            for (String safeTool : HITL_ALLOW_TOOLS) {
+                permsBuilder.addAllowRule(safeTool,
+                        new PermissionRule(safeTool, null, PermissionBehavior.ALLOW, "userSettings"));
+            }
+            permsBuilder.addAskRule(ConfirmFindingTool.TOOL_NAME, new PermissionRule(ConfirmFindingTool.TOOL_NAME,
+                    null, PermissionBehavior.ASK, "userSettings"));
+            builder.permissionContext(permsBuilder.build());
+            log.info("[hitl] 装配确认阀门 agentId={} askTools=[{}] allowTools={}", agent.getId(),
+                    ConfirmFindingTool.TOOL_NAME, Arrays.toString(HITL_ALLOW_TOOLS));
+        }
 
         if (FilesystemPolicyEnm.REMOTE.getCode().equals(config.getFilesystemPolicy())) {
             // 远程共享存储不支持 shell（bugs.md B-07），显式关闭而非留给模型试错

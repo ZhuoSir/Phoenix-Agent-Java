@@ -300,6 +300,14 @@ public class HarnessChatServiceImpl implements HarnessChatService {
                 pendingConfirm.getToolCalls().get(0),
                 request.isAllowed() ? request.getSuggestedRules() : null
         );
+        // hitl-confirm-gate R-03：拒绝必须留审计痕迹。工具被拒后根本不会执行（工具侧无日志可打），
+        // 故这条 WARN 只能由服务端补——决策人取登录会话 userId，不取任何模型可控字段。
+        if (!request.isAllowed()) {
+            String deniedTool = pendingConfirm.getToolCalls().isEmpty() ? "unknown"
+                    : pendingConfirm.getToolCalls().get(0).getName();
+            log.warn("[hitl] 确认被拒 session={}, agentId={}, toolName={}, decision=deny, actor={}",
+                    request.getSessionId(), request.getAgentId(), deniedTool, request.getUserId());
+        }
         // BUG-59 根治步骤：批准时显式退出计划模式（框架公开 API）。此前缺失导致模型续跑时
         // 仍认为自己处于 plan 阶段——只输出"请退出计划模式"而不执行工具（用户实测 2/3 无正文的真身）。
         RuntimeContext planCtx = RuntimeContext.builder().userId(request.getUserId())

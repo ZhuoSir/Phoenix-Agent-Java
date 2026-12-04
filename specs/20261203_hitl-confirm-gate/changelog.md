@@ -24,6 +24,10 @@
 - tasks v0.3.0：删去「先冻结 2.1.3 / 再建 2.1.4」三步前置，改为自 2.1.3 切施工分支即可开工
 - mdtable_check 全绿（4 文件）
 
+## Implement 进展
+
+- **2026-12-04 T-01 完成**：`ConfirmFindingTool`（继承 ToolBase）+ Contributor + Factory 注入 permissionContext（ASK=confirm_finding，ALLOW=常规工具白名单）；`HarnessChatServiceImpl` 补拒绝 WARN 审计（R-03）
+
 ### 待办
 - [x] 确认①（requirements v1.0.0 · 陈卓 · 2026-12-04）
 - [x] 确认②（plan v1.0.0 · 陈卓 · 2026-12-04）

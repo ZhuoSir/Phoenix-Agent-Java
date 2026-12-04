@@ -1211,3 +1211,19 @@
   ④ 私有库经第三方镜像读会泄漏仓库元数据——发现即删并提醒复查其他机器
 - 状态: active
 - 关联: 2026-12-03 处置记录（~/.gitconfig.bak-20261203 留档；origin 已回直连，main/2.1.2/2.1.3/feature/hitl-confirm-gate 推送复核一致）
+
+## L-119 框架权限只覆盖 ToolBase——自定义 AgentTool 的 ASK 规则形同虚设
+- 分类: 框架能力
+- 触发场景: 给自研工具（实现 io.agentscope.core.tool.AgentTool）挂 PermissionBehavior.ASK 后，工具**照常直接执行**，无任何确认
+- 坑: `ToolBase implements AgentTool` 是**单向**的；`PermissionEngine.checkPermission(ToolBase, args)` 只接收 ToolBase。只实现 AgentTool 的工具进不到权限检查，规则命中不了。反编译才看出来，日志里一点报错都没有
+- 根因: 框架的权限体系以 ToolBase 为入口，接口类型不代表受管
+- 防再犯规则: **凡需要受权限/确认管制的自研工具，一律继承 `ToolBase`（用 `ToolBase.builder()` 设 name/description/inputSchema），不要只实现 `AgentTool`**；验证方式必须是"真栈触发一次 + 断言工具未执行"，不能只看代码有没有 set
+- 关联: BL-80 / specs/20261203_hitl-confirm-gate T-01
+
+## L-120 开了 permissionContext 后，无规则工具默认 ASK，会淹没正常流程
+- 分类: 框架能力
+- 触发场景: 只给 confirm_finding 加一条 ASK 规则，其余不动
+- 坑: `PermissionEngine` 对「没有任何规则命中」的工具，默认决策就是 **ASK**——实测连 `execute`/`read_file` 都开始弹确认，核查流程被弹窗淹没（R-08 直接违反）；而日志里只看到 `toolName=execute` 这种线索，很容易误判成"确认卡是对的"
+- 根因: 默认决策不是 ALLOW 而是 ASK（fail-safe 设计），开了阀门就要显式放开常规工具
+- 防再犯规则: **启用 permissionContext 时必须同时给出 ALLOW 白名单**（execute/read_file/write_file/glob/grep/ls/todo/knowledge_retrieval 等），ASK 只留给确认类动作；验证用"跑一条普通 shell 命令，断言零弹窗且正常结束"
+- 关联: specs/20261203_hitl-confirm-gate T-01 / R-08
