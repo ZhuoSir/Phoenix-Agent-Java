@@ -1,4 +1,4 @@
-> 版本: v0.1.0 | 状态: 草稿 | 更新: 2026-12-03
+> 版本: v1.0.0 | 状态: 已确认 | 更新: 2026-12-04 | 确认人: 陈卓 | 确认日期: 2026-12-04
 
 # harness 动态智能体人工确认阀门（hitl-confirm-gate）
 
@@ -22,6 +22,14 @@
 | ② | 服务端链路通 | ✅ `RequireUserConfirmEvent`→`HitlCacheService.getAndRemovePendingConfirm(sessionId)`→`POST /api/admin/harness/confirm {allowed}` 续跑/拒绝；`HarnessController.confirm` 在 |
 | ③ | 缺口在装配处 | ✅ `permissionContext` 全仓仅出现在硬编码样例 `HumanInTheLoop.java:94`；`HarnessAgentFactory` 组装 builder 时从未设置 |
 | ④ | 粒度限制 | ✅ `ToolBase.matchRule(ruleContent,args)` shell 工具未重写 ⇒ 只能按**工具名**设 ASK；给 `execute` 整体挂 ASK 会让每次 parse/grep 弹窗 |
+
+### 立项复核补正（2026-12-04）
+
+| # | 复核点 | 结论与处置 |
+|---|---|---|
+| ⑤ | 上表③引用 `HumanInTheLoop.java:94` | ✅ 复核一致（`grep -n permissionContext` 命中第 94 行） |
+| ⑥ | V-8 原写"agent 26 标准审查" | ❌ **库中不存在 agent 26**。实有 19/20/21/23/24/25 → V-8 改指 **agent 24（制度专家）** 与 agent 25（审计核查） |
+| ⑦ | Q3 原默认答案"`execute` 对含 `finding.py --confirm` 的调用 DENY" | ❌ **框架层不可实现**：`PermissionEngine.ruleMatches()` 把匹配委托给 `ToolBase.matchRule(ruleContent,args)`，默认实现为"ruleContent 为空才匹配"，内置 shell 工具未重写 ⇒ 规则只能按**工具名**生效、管不到命令内容。故 Q3 定案改为：**脚本侧一次性 token 为主**（`PHX_CONFIRM_GUARD`，由 `confirm_finding` 单次注入并立即失效），DENY 仅作兜底；"命令内容级拦截"已在 Non-goals 显式排除 |
 
 ### 目标（成功长什么样）
 
@@ -55,7 +63,7 @@
 | V-5 | R-06 | WHEN 模型改用 `execute("python finding.py --confirm …")` 绕道 → THEN 该调用被拦（DENY/不可达），疑点不被确认 |
 | V-6 | R-07 | GIVEN 确认挂起 → WHEN 超时无响应 → THEN 本轮按 DENY 终止并告知（默认值可配复核） |
 | V-7 | R-08 | 复跑 A1 八项核查全流程：除疑点确认外**零额外弹窗**，其余七项照常完成 |
-| V-8 | R-09/R-10 | 两会话并行各触发一次确认，各自恢复；未配置权限规则的既有智能体（如 agent 26 标准审查）回归一轮对话无差异 |
+| V-8 | R-09/R-10 | 两会话并行各触发一次确认，各自恢复；未配置权限规则的既有智能体（如 **agent 24 制度专家**、agent 25 审计核查以外的存量）回归一轮对话无差异 |
 
 ## 四、范围外（Non-goals）
 
@@ -74,11 +82,11 @@
 
 > 现在纠正，否则按此执行。
 
-## 六、待确认问题
+## 六、待确认问题（已于 2026-12-04 裁决 · 陈卓）
 
-| # | 问题 | 我的建议 |
+| # | 问题 | 裁决 |
 |---|---|---|
-| Q1 | 挂哪个版本？v2.1.3 已 Implement 15/15 完成但未冻结 | **新开 v2.1.4**（安全红线类独立收口；v2.1.3 保持"分批内容丢失修复"单一主题干净冻结） |
-| Q2 | 确认超时默认策略 | **DENY**（宁停勿错），超时时长建议 300s 可配 |
-| Q3 | R-06 的 shell 绕道封堵强度 | 建议双保险：`execute` 对含 `finding.py --confirm` 的调用 DENY（能力受限于 matchRule 的话，退而求其次：审计技能包不再暴露 --confirm 参数入口 + 文件层 chmod 只读），Plan 阶段定案 |
-| Q4 | 是否需要 `--revoke`（退回误确认）随本期做 | 建议做（成本小，A1 首轮已经产生过一条误确认数据需要退回） |
+| Q1 | 挂哪个版本？ | **挂 v2.1.4**。v2.1.3 保持"分批内容丢失修复"单一主题干净冻结；本 spec 属安全红线类，独立收口。**执行前置**：v2.1.3 尚未冻结（在途唯一约束）⇒ 先由用户口令「冻结 v2.1.3 / 发版」，再自 main 建裸号分支 `2.1.4` + `releases/v2.1.4/MILESTONE.md`；建版前本 spec 记为「待挂 v2.1.4」 |
+| Q2 | 确认超时默认策略 | **DENY**（宁停勿错）；超时默认 **300s**，配置项 `phoenix.agent.hitl.confirm-timeout-seconds` |
+| Q3 | R-06 的 shell 绕道封堵强度 | **脚本侧一次性 token 为主**（`PHX_CONFIRM_GUARD` 由 `confirm_finding` 单次注入、用后即失效）；`execute` 侧 DENY 仅作兜底。明确**不做**命令内容级细粒度拦截（Non-goals） |
+| Q4 | 是否本期做 `--revoke` | **做**（成本小，且 A1 首轮已产生一条误确认 F-001 需退回） |
