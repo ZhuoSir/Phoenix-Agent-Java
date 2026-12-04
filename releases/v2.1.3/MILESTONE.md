@@ -1,7 +1,7 @@
 # 里程碑 v2.1.3
 
 > 状态：**在途（Implement 15/15 完成；未冻结、未 tag、未 push）**
-> 类型：**PATCH**（超长附件分批的内容丢失修复；无库表、无配置项删除，新增 5 个配置项）
+> 类型：**PATCH**（超长附件分批的内容丢失修复 + harness 人工确认阀门；新增 1 列 `ask_tools`、1 个配置项）
 > **版本分支**: `2.1.3`（基点 = `main` @ `37afba38`；v2.1.2 已发版并已合 main，无悬空）
 > 交付包：**待出**（修完重打；届时 amd64 与 arm64 各一份）
 
@@ -10,6 +10,7 @@
 | spec 目录 | 内容 | 状态 | 备注 |
 |---|---|---|---|
 | `specs/20261031_batch-content-loss/` | 分批**全量遍历不丢块**（超阈值转轻量档）· 兜底**头/中/尾采样** · 两级 reduce + 材料硬顶 · **表格结构化通道**（POI 直读：表头随行 + 行边界切 + 结构画像 + 非规整表 warnings + 体量护栏降级）· 缓存与问题解耦 · `question` 参数贯穿 · 文案与日志如实到覆盖率 · 9 个配置项落 `application.yml` | **三文档已确认（v1.0.0/v1.1.0/v1.0.0，陈卓 2026-11-07）；Implement 14/15，T-17 打包中** | 证据见 `specs/20261031_batch-content-loss/completion.md`；真栈四问取证（尾行原文答出/中段明示省略拒猜/画像数字引用/超体量样本模式） |
+| `specs/20261203_hitl-confirm-gate/` | **harness 人工确认阀门**：窄工具 `confirm_finding` + 权限 ASK（仅对配置了 `ask_tools` 的智能体）· 身份服务端注入 · 超时 DENY · `finding.py` 守卫 token · `--revoke` · `V2.1.3_01` 加列 `ask_tools` + 配置 `hitl.confirm-timeout-seconds` | **Implement 7/9（T-01~T-07 完成，T-08 随本行收尾；T-09 待合并口令）** | 证据见 `specs/20261203_hitl-confirm-gate/completion.md`；已知限制 4 条（同 uid 守卫可绕→BL-32 / 前端未暴露 ask_tools / runs 不在卷 / 续跑时机） |
 
 ## 二、纳入缺陷
 

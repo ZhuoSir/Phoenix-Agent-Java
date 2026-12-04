@@ -1,0 +1,35 @@
+向量迁移/重建效果验收回执（R-09 五项）
+run_id      : 20261130-105956-439
+generated_at: 2026-11-30T02:59:57Z
+command     : vector-ops.sh --mode report --pg-container phoenix-agent-java-postgres-1 
+verdict     : PASS (exit=0)
+spec        : specs/20261011_vector-dim-flexibility (T-15 / R-09)
+----------------------------------------------------------------
+
+== 向量迁移/重建验收报告（R-09）==
+  run=20261130-105956-446
+
+[1/5] 维度
+  tbl_vector_store_rag=512
+  tbl_vector_store_simple_data=512
+  tbl_vector_store_user_memory=512
+  tbl_harness_vector_store_knowledge=512
+  孤儿专属表=0 ✅
+
+[2/5] 约束（id 主键/非空）
+  所有向量表均有主键 ✅
+
+[3/5] 索引（hnsw）
+  所有向量表均有 hnsw 索引 ✅
+
+[4/5] 重嵌完成率（有向量条目 / 条目总数，按库）
+  库 1     制度汇编的知识库   有向量 1/1    (100%)
+  重建任务失败/部分失败=0 ✅
+  说明：tbl_harness_vector_store_knowledge 结构独立（无 metadata 列），不参与条目级重嵌率统计
+
+[5/5] 抽样检索
+  SKIP（未提供 --api/--token；本机可用：--api http://127.0.0.1:8066 --token <admin token>）
+  说明：报告其余四项为纯 SQL 判定，**不依赖平台升级**（R-08）
+
+== 结论 ==
+  PASS（可判定项全绿）

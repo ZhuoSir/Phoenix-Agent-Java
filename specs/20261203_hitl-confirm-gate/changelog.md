@@ -33,6 +33,12 @@
 - **2026-12-04 T-02 完成**：`HitlConfirmTimeoutScheduler`（超时 DENY + 终止本轮 + 告知）+ `TurnManager.cancel(sessionId, notice)`；配置 `phoenix.agent.hitl.confirm-timeout-seconds: 300`（compose 透传 `PHOENIX_AGENT_HITL_CONFIRMTIMEOUTSECONDS`）
 - **2026-12-04 T-01 完成**：`ConfirmFindingTool`（继承 ToolBase）+ Contributor + Factory 注入 permissionContext（ASK=confirm_finding，ALLOW=常规工具白名单）；`HarnessChatServiceImpl` 补拒绝 WARN 审计（R-03）
 
+## Implement 收尾
+
+- **2026-12-04 T-07 完成**：端到端 8 项核查 + 确认链（`confirmed_by` 落登录身份）
+- **2026-12-04 T-08 完成**：completion.md / artifacts.md / MILESTONE 挂接 / 台账核对
+- 剩余 T-09：合并固定问（等用户口令）
+
 ### 待办
 - [x] 确认①（requirements v1.0.0 · 陈卓 · 2026-12-04）
 - [x] 确认②（plan v1.0.0 · 陈卓 · 2026-12-04）
