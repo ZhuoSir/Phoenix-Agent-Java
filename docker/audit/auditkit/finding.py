@@ -107,6 +107,8 @@ def main() -> int:
     ap.add_argument("--add", metavar="JSON_FILE", help="提交一条疑点（JSON 文件）")
     ap.add_argument("--confirm", metavar="FINDING_ID")
     ap.add_argument("--reject", metavar="FINDING_ID")
+    ap.add_argument("--revoke", metavar="FINDING_ID",
+                    help="退回误确认（confirmed → draft），运维用；同样受守卫 token 保护")
     ap.add_argument("--by", help="确认人（--confirm 必填）")
     ap.add_argument("--reason", help="打回原因（--reject 必填）")
     args = ap.parse_args()
@@ -167,6 +169,34 @@ def main() -> int:
         print(f"{args.confirm} 已确认（{args.by}）")
         return 0
 
+    if args.revoke:
+        # 退回误确认（hitl-confirm-gate T-06 / Q4）：状态机 confirmed → draft。
+        # 与 --confirm 同级保护（守卫 token + 必须给 --by）：退回同样是"改结论状态"，不能由模型自决。
+        if not os.environ.get(GUARD_ENV, "").strip():
+            log(root, "revoke_denied", level="WARN", reason="no_guard_token",
+                finding_id=args.revoke, actor="agent")
+            print("[hitl-guard] denied attempter=agent reason=no-guard-token", file=sys.stderr)
+            return EXIT_GUARD
+        if not args.by:
+            print("E-INCOMPLETE --revoke 必须带 --by", file=sys.stderr)
+            return EXIT_VALIDATION
+        target = next((f for f in findings if f["id"] == args.revoke), None)
+        if not target:
+            print(f"E-NOTFOUND {args.revoke}", file=sys.stderr)
+            return 4
+        if target.get("state") != "confirmed":
+            print(f"E-STATE {args.revoke} 当前状态 {target.get('state')}，仅 confirmed 可退回",
+                  file=sys.stderr)
+            return EXIT_VALIDATION
+        previous = target.get("confirmed_by")
+        target["state"] = "draft"
+        target.pop("confirmed_by", None)
+        fpath.write_text(json.dumps(findings, ensure_ascii=False, indent=2), encoding="utf-8")
+        log(root, "revoke", finding_id=args.revoke, revoked_by=args.by,
+            previous_confirmed_by=previous, reason=args.reason or "")
+        print(f"{args.revoke} 已退回 draft（原确认人：{previous}，操作人：{args.by}）")
+        return 0
+
     if args.reject:
         if not args.reason:
             print("E-INCOMPLETE --reject 必须带 --reason", file=sys.stderr)
@@ -183,7 +213,7 @@ def main() -> int:
         print(f"{args.reject} 已打回")
         return 0
 
-    print("用法：--add / --confirm / --reject 之一", file=sys.stderr)
+    print("用法：--add / --confirm / --reject / --revoke 之一", file=sys.stderr)
     return 1
 
 

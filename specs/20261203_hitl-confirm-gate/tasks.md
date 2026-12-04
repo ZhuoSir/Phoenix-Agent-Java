@@ -19,6 +19,7 @@
   关联: R-07 　依赖: T-01
   验证方式: 触发确认后不响应，等待超时 → 本轮终止、notice 含原因、WARN `timeoutSeconds=300 action=DENY`；改配置为 60s 重启复验生效值
   完成记录(2026-12-04): HitlConfirmTimeoutScheduler（单线程具名守护池，按会话去重）+ TurnManager.cancel(sessionId, notice) 重载；配置 phoenix.agent.hitl.confirm-timeout-seconds 默认 300，compose 透传。实测（临时置 30s）：WARN `[hitl] 确认超时 session=t02-timeout, timeoutSeconds=30, action=DENY`；SSE 终态 status=cancelled 且 notice=「⏱ 确认超时（30 秒未响应），本轮已按默认策略 DENY 终止」
+  完成记录(2026-12-04): 加 --revoke（同受守卫 token + 必带 --by）。合成样本 T9 实测：无 token → exit=3 + [hitl-guard] denied；带 token → confirmed→draft 并清除 confirmed_by、audit.jsonl 记 revoke（原确认人 test / 操作人陈卓）；二次退回 → E-STATE exit=5
   验收标准: 两条全中；turn 资源释放（会话可正常发起下一轮）
 
 ## 组 2 · shell 绕道封堵（Q3 定案）
@@ -43,7 +44,7 @@
   验证方式: 双 curl 并行触发 → 各自确认框事件归属正确 sessionId；一侧批准后另一侧仍挂起至自身决策/超时
   验收标准: 断言全中（V-8）
 
-- [ ] T-06 `--revoke` 退回误确认（Q4）：finding.py 增 `--revoke <id>`（同样受守卫 token 保护），提供运维入口退回 A1 首轮已产生的那条误确认数据；实际执行一次并回读
+- [x] T-06 `--revoke` 退回误确认（Q4）：finding.py 增 `--revoke <id>`（同样受守卫 token 保护），提供运维入口退回 A1 首轮已产生的那条误确认数据；实际执行一次并回读
   关联: R-05 R-06 　依赖: T-03
   验证方式: 对历史误确认记录执行 revoke → audit.jsonl 出现 revoked 行、疑点状态回到未确认；模型侧不可直接调用（不在其工具集且 shell 无 token）
   验收标准: 两条全中
