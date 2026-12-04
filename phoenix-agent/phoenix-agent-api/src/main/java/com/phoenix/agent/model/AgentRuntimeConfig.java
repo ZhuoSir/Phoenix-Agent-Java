@@ -54,6 +54,9 @@ public class AgentRuntimeConfig implements Serializable {
     /** 文件系统策略，见 FilesystemPolicyEnm */
     private String filesystemPolicy = "local";
 
+    /** 需人工确认（ASK）的工具名，逗号分隔；空=不启用阀门（hitl-confirm-gate T-04）。 */
+    private String askTools;
+
     /** 单轮内工具迭代上限（1~100）；null=框架默认（runtime-max-iterations R-01） */
     private Integer maxIterations;
 

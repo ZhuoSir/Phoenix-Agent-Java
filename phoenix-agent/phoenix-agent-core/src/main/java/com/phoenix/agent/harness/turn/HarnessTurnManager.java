@@ -211,11 +211,21 @@ public class HarnessTurnManager {
 
     /** 显式停止（R-06）：取消源订阅、行定稿标「已取消」。 */
     public boolean cancel(String sessionId) {
+        return cancel(sessionId, "\n\n⏹ 已按用户指令停止生成");
+    }
+
+    /**
+     * 带原因的终止（hitl-confirm-gate R-07）：超时等非用户主动场景需要把具体原因告知用户。
+     *
+     * @param notice 终止说明（会落到消息 notice 与前台展示）
+     * @return 是否确有在跑的本轮
+     */
+    public boolean cancel(String sessionId, String notice) {
         Turn turn = turns.remove(sessionId);
         if (turn == null) {
             return false;
         }
-        turn.finish(STATUS_CANCELLED, "\n\n⏹ 已按用户指令停止生成");
+        turn.finish(STATUS_CANCELLED, notice);
         return true;
     }
 

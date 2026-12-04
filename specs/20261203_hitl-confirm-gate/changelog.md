@@ -24,6 +24,21 @@
 - tasks v0.3.0：删去「先冻结 2.1.3 / 再建 2.1.4」三步前置，改为自 2.1.3 切施工分支即可开工
 - mdtable_check 全绿（4 文件）
 
+## Implement 进展
+
+- **2026-12-04 T-05 完成**：两会话 pending 并存、批准/拒绝各归其会话（无串扰）；顺带修正 ALLOW 白名单——运行时真实工具名是 `glob_files/list_files/todo_write`（原写 `glob/ls/todo` 无效），且平台工具（task_*/plan_*/agent_*/session_*/memory_*/web_*）也需放开，否则默认 ASK 会打断 agent 自身编排（L-122）
+- **2026-12-04 T-04 完成**：`ask_tools` 列（V2.1.3_01）+ 实体/DTO/VO/Service 透传；Factory 配置驱动装配、删除 T-01 硬编码；artifacts.md 登记升级件；过程坑 L-121（回滚脚本放错目录被当正向件执行）
+- **2026-12-04 T-06 完成**：`finding.py --revoke`（confirmed→draft，同受守卫 token，必带 `--by`），补齐「退回误确认」运维入口；合成样本实测 4 条断言全过
+- **2026-12-04 T-03 完成**：`finding.py` 增 `PHX_CONFIRM_GUARD` 守卫（无 token 即 exit=3 并留痕），`ConfirmFindingTool` 每次调用注入随机 UUID；人设/技能不含变量名（SQL 复核）。**残余风险**：同 uid 可自造 token，根治需 BL-32
+- **2026-12-04 T-02 完成**：`HitlConfirmTimeoutScheduler`（超时 DENY + 终止本轮 + 告知）+ `TurnManager.cancel(sessionId, notice)`；配置 `phoenix.agent.hitl.confirm-timeout-seconds: 300`（compose 透传 `PHOENIX_AGENT_HITL_CONFIRMTIMEOUTSECONDS`）
+- **2026-12-04 T-01 完成**：`ConfirmFindingTool`（继承 ToolBase）+ Contributor + Factory 注入 permissionContext（ASK=confirm_finding，ALLOW=常规工具白名单）；`HarnessChatServiceImpl` 补拒绝 WARN 审计（R-03）
+
+## Implement 收尾
+
+- **2026-12-04 T-07 完成**：端到端 8 项核查 + 确认链（`confirmed_by` 落登录身份）
+- **2026-12-04 T-08 完成**：completion.md / artifacts.md / MILESTONE 挂接 / 台账核对
+- 剩余 T-09：合并固定问（等用户口令）
+
 ### 待办
 - [x] 确认①（requirements v1.0.0 · 陈卓 · 2026-12-04）
 - [x] 确认②（plan v1.0.0 · 陈卓 · 2026-12-04）

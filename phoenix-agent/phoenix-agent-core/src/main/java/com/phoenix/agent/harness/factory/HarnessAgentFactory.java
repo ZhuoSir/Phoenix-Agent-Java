@@ -15,8 +15,13 @@ import com.phoenix.agent.service.AgentRuntimeConfigService;
 import com.phoenix.agent.service.harness.HarnessModelRegistry;
 import com.phoenix.agent.util.WorkspacePaths;
 import com.phoenix.data.entity.Agent;
+import io.agentscope.core.permission.PermissionBehavior;
+import io.agentscope.core.permission.PermissionContextState;
+import io.agentscope.core.permission.PermissionMode;
+import io.agentscope.core.permission.PermissionRule;
 import io.agentscope.core.skill.repository.postgresql.PostgresSkillRepository;
 import io.agentscope.core.tool.Toolkit;
+import com.phoenix.agent.harness.tool.ConfirmFindingTool;
 import io.agentscope.core.tool.builtin.TodoTools;
 import io.agentscope.core.model.ChatModelBase;
 import io.agentscope.extensions.postgresql.state.PostgresAgentStateStore;
@@ -38,6 +43,7 @@ import org.springframework.util.StringUtils;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -92,6 +98,22 @@ public class HarnessAgentFactory {
     private final AgentRuntimeConfigService agentRuntimeConfigService;
 
     private final HarnessModelRegistry harnessModelRegistry;
+
+    /**
+     * 常规工具白名单（R-08 零打扰）：PermissionEngine 对无规则工具默认 ASK，
+     * 不显式放开的话核查流程会被弹窗淹没。**只放开只读/常规执行，确认类动作不在其中。**
+     */
+    private static final String[] HITL_ALLOW_TOOLS = { "execute", "read_file", "write_file", "edit_file",
+            "glob_files", "grep_files", "list_files", "todo_write", "knowledge_retrieval",
+            // 技能
+            "load_skill_through_path", "skill_manage",
+            // 平台任务/编排（否则默认 ASK 会打断 agent 自己的待办与子任务管理）
+            "task_list", "task_output", "task_cancel", "wait_async_results", "plan_enter", "plan_exit", "plan_write",
+            "agent_list", "agent_send", "agent_spawn", "session_list", "session_history", "session_search",
+            // 记忆
+            "memory_get", "memory_save", "memory_search",
+            // 只读外网
+            "web_fetch", "web_search" };
 
     private final PostgresSkillRepository postgresSkillRepository;
 
@@ -183,6 +205,35 @@ public class HarnessAgentFactory {
                 new KnowledgeGuidanceMiddleware()))
             .compaction(compactionFor(config))
             .toolResultEviction(toolResultEvictionFor(config));
+
+        // ===== hitl-confirm-gate T-04：人工确认阀门（配置驱动，替代 T-01 的硬编码）=====
+        // askTools 为空 ⇒ 完全不调 permissionContext，保证未配置智能体行为字节级不变（R-10）。
+        String askToolsRaw = config.getAskTools();
+        if (StringUtils.hasText(askToolsRaw)) {
+            PermissionContextState.Builder permsBuilder = PermissionContextState.builder()
+                .mode(PermissionMode.DEFAULT);
+            // R-08 零打扰：PermissionEngine 对「无规则命中」的默认决策就是 ASK（实测 2026-12-04：
+            // 只加一条 ASK 后连 execute/read_file 都开始弹确认），故必须显式放开常规工具。
+            for (String safeTool : HITL_ALLOW_TOOLS) {
+                permsBuilder.addAllowRule(safeTool,
+                        new PermissionRule(safeTool, null, PermissionBehavior.ALLOW, "userSettings"));
+            }
+            List<String> askTools = new ArrayList<>();
+            for (String raw : askToolsRaw.split(",")) {
+                String tool = raw == null ? "" : raw.trim();
+                if (tool.isEmpty()) {
+                    continue;
+                }
+                askTools.add(tool);
+                permsBuilder.addAskRule(tool,
+                        new PermissionRule(tool, null, PermissionBehavior.ASK, "userSettings"));
+            }
+            if (!askTools.isEmpty()) {
+                builder.permissionContext(permsBuilder.build());
+                log.info("[hitl] 装配确认阀门 agentId={} askTools={} allowTools={}", agent.getId(), askTools,
+                        Arrays.toString(HITL_ALLOW_TOOLS));
+            }
+        }
 
         if (FilesystemPolicyEnm.REMOTE.getCode().equals(config.getFilesystemPolicy())) {
             // 远程共享存储不支持 shell（bugs.md B-07），显式关闭而非留给模型试错

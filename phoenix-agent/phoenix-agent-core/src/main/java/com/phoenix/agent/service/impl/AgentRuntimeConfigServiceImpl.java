@@ -195,6 +195,10 @@ public class AgentRuntimeConfigServiceImpl implements AgentRuntimeConfigService 
         if (StringUtils.hasText(dto.getFilesystemPolicy())) {
             config.setFilesystemPolicy(dto.getFilesystemPolicy());
         }
+        // T-04：ASK 白名单（允许清空——空串即关阀门）
+        if (dto.getAskTools() != null) {
+            config.setAskTools(dto.getAskTools().trim());
+        }
     }
 
     private AgentRuntimeConfig find(Long agentId) {
@@ -217,6 +221,7 @@ public class AgentRuntimeConfigServiceImpl implements AgentRuntimeConfigService 
         vo.setDbQueryEnabled(false);
         vo.setDbDeepAnalysisEnabled(false);
         vo.setFilesystemPolicy(FilesystemPolicyEnm.LOCAL.getCode());
+        vo.setAskTools("");
         // BUG-162：预览展示真实生效的兜底值（不再写 "框架默认"）
         vo.setMaxIterations(AgentRuntimeConstant.DEFAULT_TOOL_ITERATIONS);
         return vo;
@@ -238,6 +243,7 @@ public class AgentRuntimeConfigServiceImpl implements AgentRuntimeConfigService 
         vo.setDbDeepAnalysisEnabled(isOn(config.getDbDeepAnalysisEnabled()));
         vo.setDatasourceId(config.getDatasourceId());
         vo.setFilesystemPolicy(config.getFilesystemPolicy());
+        vo.setAskTools(config.getAskTools() == null ? "" : config.getAskTools());
         vo.setMaxIterations(config.getMaxIterations());
         vo.setCompactionTriggerTokens(config.getCompactionTriggerTokens());
         vo.setCompactionKeepMessages(config.getCompactionKeepMessages());
